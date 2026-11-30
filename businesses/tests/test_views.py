@@ -1,6 +1,8 @@
 import io
 import json
 
+import uuid
+
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
@@ -586,3 +588,60 @@ class TestPublicBusinessListing:
             if str(item["id"]) == str(business.id)
         )
         assert "Veterinary" in matching_business["categories"]
+
+
+@pytest.mark.django_db
+class TestPublicBusinessDetail:
+    def make_business(self, vendor, name, **extra):
+        values = {
+            "vendor": vendor,
+            "name": name,
+            "description": f"{name} description",
+            "contact": "+256700123459",
+            "email": f"{name.lower().replace(' ', '-')}@example.com",
+            "address": "Kampala Road",
+            "city_district": "Kampala",
+            "verification_status": Business.VerificationStatus.APPROVED,
+        }
+        values.update(extra)
+        return Business.objects.create(**values)
+
+    def url(self, business_id):
+        return reverse("business-public-detail", kwargs={"pk": business_id})
+
+    def test_approved_business_is_public_and_needs_no_login(
+        self, api_client, business
+    ):
+        business.verification_status = Business.VerificationStatus.APPROVED
+        business.save()
+
+        response = api_client.get(self.url(business.id))
+
+        assert response.status_code == status.HTTP_200_OK
+        assert str(response.data["id"]) == str(business.id)
+        assert response.data["name"] == business.name
+
+    def test_unapproved_business_returns_404(self, api_client, another_vendor):
+        pending = self.make_business(
+            another_vendor,
+            "Pending Detail",
+            verification_status=Business.VerificationStatus.PENDING,
+        )
+
+        response = api_client.get(self.url(pending.id))
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    def test_inactive_business_returns_404(self, api_client, another_vendor):
+        inactive = self.make_business(
+            another_vendor, "Inactive Detail", is_active=False
+        )
+
+        response = api_client.get(self.url(inactive.id))
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    def test_unknown_business_returns_404(self, api_client):
+        response = api_client.get(self.url(uuid.uuid4()))
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
