@@ -176,6 +176,7 @@ class PublicProductSerializer(serializers.ModelSerializer):
             "price",
             "category",
             "category_name",
+            "business",
             "business_name",
             "is_available",
             "main_image",

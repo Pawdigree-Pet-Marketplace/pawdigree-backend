@@ -99,7 +99,7 @@ class PublicProductListTests(TestCase):
 
         item = self.client.get(self.url).data["results"][0]
 
-        for field in ("is_active", "business", "created_at", "updated_at"):
+        for field in ("is_active", "created_at", "updated_at"):
             self.assertNotIn(field, item)
 
     def test_results_are_paginated(self):
@@ -184,6 +184,41 @@ class PublicProductListTests(TestCase):
                         response.status_code, status.HTTP_400_BAD_REQUEST
                     )
                     self.assertIn(name, response.data)
+
+    def test_products_include_their_business_id(self):
+        self.make_product()
+
+        response = self.client.get(self.url)
+
+        item = response.data["results"][0]
+        self.assertEqual(str(item["business"]), str(self.business.pk))
+
+    def test_filter_by_business_id_separates_shops_with_the_same_name(self):
+        other_vendor = User.objects.create_user(
+            username="other_public_vendor",
+            email="other-public-vendor@example.com",
+            password="test-password-123",
+            role=User.Role.VENDOR,
+        )
+        other_business = Business.objects.create(
+            vendor=other_vendor,
+            name="Approved Shop",
+            description="Same name, different shop",
+            verification_status=Business.VerificationStatus.APPROVED,
+        )
+        self.make_product(name="Mine")
+        self.make_product(name="Theirs", business=other_business)
+
+        response = self.client.get(self.url, {"business": str(self.business.pk)})
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual([item["name"] for item in response.data["results"]], ["Mine"])
+
+    def test_invalid_business_id_returns_400(self):
+        response = self.client.get(self.url, {"business": "not-a-uuid"})
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("business", response.data)
 
     def test_sort_by_price(self):
         self.make_product(name="Middle", price="15.00")
@@ -287,5 +322,5 @@ class PublicProductDetailTests(TestCase):
 
         data = self.client.get(self.detail_url(product)).data
 
-        for field in ("is_active", "business", "stock_quantity", "created_at"):
+        for field in ("is_active", "stock_quantity", "created_at"):
             self.assertNotIn(field, data)

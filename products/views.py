@@ -1,4 +1,5 @@
 from decimal import Decimal, InvalidOperation
+from uuid import UUID
 
 from django.db import transaction
 from django.db.models import Q
@@ -191,7 +192,8 @@ SORT_OPTIONS = {
 class PublicProductListView(generics.ListAPIView):
     """Browse merchandise: open to everyone, newest first by default.
 
-    Query params: search, category, business_name, price_min, price_max,
+    Query params: search, category, business, business_name, price_min,
+    price_max,
     in_stock=true, sort=newest|price_asc|price_desc.
     """
 
@@ -232,6 +234,16 @@ class PublicProductListView(generics.ListAPIView):
                     {"category": "Enter a valid category id."}
                 )
             queryset = queryset.filter(category_id=int(category))
+
+        business = params.get("business", "").strip()
+        if business:
+            try:
+                business_id = UUID(business)
+            except ValueError:
+                raise serializers.ValidationError(
+                    {"business": "Enter a valid business id."}
+                )
+            queryset = queryset.filter(business_id=business_id)
 
         business_name = params.get("business_name", "").strip()
         if business_name:
