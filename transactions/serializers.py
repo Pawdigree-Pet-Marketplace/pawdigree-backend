@@ -3,15 +3,14 @@ from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from bookings.models import Booking
+from common.display import safe_display_name
 from orders.models import Order
 from orders.serializers import OrderItemSerializer, VendorOrderDetailSerializer
 
 
 def _customer_name(user):
-    """Full name, else username. Anything that looks like an email address is
-    never shown to a vendor."""
-    name = user.get_full_name().strip() or user.username
-    return "Customer" if "@" in name else name
+    """Full name, else a safe username; never expose an email to a vendor."""
+    return safe_display_name(user)
 
 
 class OrderTransactionSerializer(VendorOrderDetailSerializer):

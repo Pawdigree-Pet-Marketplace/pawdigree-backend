@@ -12,8 +12,15 @@ from bookings.tests.helpers import make_service
 from cart.models import Cart, CartItem
 from cart.tests.helpers import make_business, make_category, make_product, make_user
 from orders.models import Order, VendorOrder
-from orders.services import checkout, mark_paid
-from payments.models import Payment
+from orders.services import (
+    cancel_unpaid_order,
+    change_status,
+    checkout,
+    mark_paid,
+    mark_refunded,
+)
+from payments.models import Payment, PaymentRefund
+from payments.refunds import mark_payment_refunded
 from pets.models import Pet
 
 SHIPPING = {
@@ -27,6 +34,7 @@ SHIPPING = {
 ORDERS_URL = "vendor-transactions-orders"
 PET_SALES_URL = "vendor-transactions-pet-sales"
 BOOKINGS_URL = "vendor-transactions-bookings"
+DASHBOARD_URL = "vendor-dashboard-stats"
 
 
 def make_pet(vendor, business, name="Rex", price="500000.00"):
@@ -53,6 +61,7 @@ class TransactionTestCase(TestCase):
         self.other_customer = make_user("txbuyer2", User.Role.CUSTOMER)
         self.vendor = make_user("txvendor", User.Role.VENDOR)
         self.other_vendor = make_user("txvendor2", User.Role.VENDOR)
+        self.admin = make_user("txadmin", User.Role.ADMIN)
 
         self.shop = make_business(self.vendor, name="Toy Shop")
         self.food_shop = make_business(self.vendor, name="Food Shop")
@@ -102,12 +111,12 @@ class TransactionTestCase(TestCase):
 class AccessTests(TransactionTestCase):
     def test_anonymous_is_rejected(self):
         client = APIClient()
-        for name in (ORDERS_URL, PET_SALES_URL, BOOKINGS_URL):
+        for name in (ORDERS_URL, PET_SALES_URL, BOOKINGS_URL, DASHBOARD_URL):
             self.assertEqual(client.get(reverse(name)).status_code, 401)
 
     def test_customer_is_rejected(self):
         self.client.force_authenticate(self.customer)
-        for name in (ORDERS_URL, PET_SALES_URL, BOOKINGS_URL):
+        for name in (ORDERS_URL, PET_SALES_URL, BOOKINGS_URL, DASHBOARD_URL):
             self.assertEqual(self.client.get(reverse(name)).status_code, 403)
 
 
@@ -377,3 +386,210 @@ class CustomerNeverShowsEmailTests(TransactionTestCase):
     def test_bookings_hide_email_shaped_username(self):
         self.make_booking(self.service, customer=self.leaky)
         self.check(BOOKINGS_URL)
+
+
+class VendorDashboardStatsTests(TransactionTestCase):
+    def test_dashboard_url_resolves_exactly(self):
+        response = self.client.get("/api/vendor/dashboard/stats/")
+        self.assertEqual(response.status_code, 200)
+
+    def stats(self, **params):
+        return self.get(DASHBOARD_URL, **params).json()
+
+    def record_payment_refund(self, order, amount, gateway_reference):
+        cancel_unpaid_order(order.pk)
+        payment = Payment.objects.create(
+            order=order,
+            method="pesapal",
+            amount=order.total_amount,
+            currency="UGX",
+            status=Payment.Status.REFUND_REQUIRED,
+            gateway_reference=f"PAY-{gateway_reference}",
+        )
+        return mark_payment_refunded(
+            payment.pk,
+            self.admin,
+            amount=Decimal(amount),
+            gateway_reference=gateway_reference,
+        )
+
+    def test_paid_merchandise_and_pet_sales_across_multiple_businesses(self):
+        self.make_order(product=self.toy)
+        pet = make_pet(self.vendor, self.pet_shop, price="500000.00")
+        self.make_order(pet=pet)
+        data = self.stats()
+
+        self.assertEqual(data["currency"], "UGX")
+        self.assertEqual(data["total_sales"], "500010.00")
+        self.assertEqual(data["revenue_net"], "500010.00")
+        self.assertEqual(data["orders"], 2)
+        self.assertEqual(data["breakdown"]["merchandise_sales"], "10.00")
+        self.assertEqual(data["breakdown"]["pet_sales"], "500000.00")
+
+    def test_unpaid_reservations_cancelled_and_other_vendors_are_excluded(self):
+        held_pet = make_pet(self.vendor, self.pet_shop, name="Held")
+        held = self.make_order(pet=held_pet, pay=False)
+
+        paid = self.make_order(product=self.toy, customer=self.other_customer)
+        vendor_order = paid.vendor_orders.get(business=self.shop)
+        change_status(vendor_order.pk, VendorOrder.Status.CANCELLED, self.vendor)
+
+        other_pet = make_pet(self.other_vendor, self.other_shop, name="Other")
+        self.make_order(pet=other_pet, customer=self.other_customer)
+
+        data = self.stats()
+        self.assertEqual(data["total_sales"], "0.00", data)
+        self.assertEqual(data["orders"], 0)
+        held.refresh_from_db()
+        self.assertEqual(held.status, Order.Status.PENDING_PAYMENT)
+
+    def test_orders_count_distinct_checkouts_and_excludes_other_vendor(self):
+        cart, _ = Cart.objects.get_or_create(customer=self.customer)
+        CartItem.objects.create(cart=cart, product=self.toy, quantity=1)
+        CartItem.objects.create(cart=cart, product=self.food, quantity=1)
+        checkout_order = checkout(self.customer, SHIPPING)
+        mark_paid(checkout_order.pk)
+        self.assertEqual(
+            checkout_order.vendor_orders.filter(business__vendor=self.vendor).count(),
+            2,
+        )
+
+        self.make_order(product=self.other_toy, customer=self.other_customer)
+
+        data = self.stats()
+        self.assertEqual(data["orders"], 1)
+        self.assertEqual(data["total_sales"], "30.00")
+
+    def test_dashboard_isolates_own_sales_and_bookings_with_foreign_activity(self):
+        self.make_order(product=self.toy)
+        self.make_order(product=self.other_toy, customer=self.other_customer)
+
+        own_service = make_service(self.grooming, name="Own grooming")
+        foreign_service = make_service(self.other_shop, name="Foreign grooming")
+        self.make_booking(own_service, status=Booking.Status.PENDING)
+        self.make_booking(
+            foreign_service,
+            status=Booking.Status.PENDING,
+            customer=self.other_customer,
+        )
+
+        data = self.stats()
+        self.assertEqual(data["total_sales"], "10.00")
+        self.assertEqual(data["orders"], 1)
+        self.assertEqual(data["pending_bookings"], 1)
+
+    def test_pending_bookings_use_pending_status(self):
+        service = make_service(self.grooming, name="Grooming")
+        self.make_booking(service, status=Booking.Status.PENDING)
+        self.make_booking(service, status=Booking.Status.ACCEPTED, days=6)
+        self.make_booking(service, status=Booking.Status.COMPLETED, days=7)
+
+        data = self.stats()
+        self.assertEqual(data["pending_bookings"], 1)
+
+    def test_business_filter_and_foreign_business_validation(self):
+        self.make_order(product=self.toy)
+        self.make_order(product=self.food)
+
+        data = self.stats(business=str(self.shop.pk))
+        self.assertEqual(data["total_sales"], "10.00")
+        self.assertEqual(data["orders"], 1)
+
+        foreign = self.client.get(
+            reverse(DASHBOARD_URL), {"business": str(self.other_shop.pk)}
+        )
+        malformed = self.client.get(reverse(DASHBOARD_URL), {"business": "not-uuid"})
+        self.assertEqual(foreign.status_code, 404)
+        self.assertEqual(malformed.status_code, 400)
+
+    def test_unconfirmed_payment_status_is_not_a_confirmed_refund(self):
+        paid = self.make_order(product=self.toy)
+        vendor_order = paid.vendor_orders.get(business=self.shop)
+
+        Payment.objects.create(
+            order=paid,
+            method="pesapal",
+            amount=Decimal("10.00"),
+            currency="UGX",
+            status=Payment.Status.REFUND_REQUIRED,
+            gateway_reference="DASH-UNALLOCATED-REFUND",
+        )
+
+        data = self.stats()
+        self.assertEqual(data["revenue_net"], "10.00")
+        self.assertEqual(data["breakdown"]["vendor_refunds_confirmed"], "0.00")
+        self.assertEqual(
+            data["unallocated_payment_refunds"],
+            {"amounts_by_currency": {}, "count_only": 0},
+        )
+
+        change_status(vendor_order.pk, VendorOrder.Status.CANCELLED, self.vendor)
+        vendor_order.refresh_from_db()
+        data = self.stats()
+        self.assertEqual(data["total_sales"], "0.00")
+        self.assertEqual(data["revenue_net"], "0.00")
+        self.assertEqual(data["breakdown"]["vendor_refunds_required"], "10.00")
+
+        mark_refunded(vendor_order.pk, self.admin)
+        data = self.stats()
+        self.assertEqual(data["breakdown"]["vendor_refunds_required"], "0.00")
+        self.assertEqual(data["breakdown"]["vendor_refunds_confirmed"], "10.00")
+        self.assertEqual(data["revenue_net"], "0.00")
+        self.assertTrue(
+            data["refund_limitations"]["payment_level_refunds_not_allocated_to_vendor_orders"]
+        )
+
+    def test_confirmed_payment_refund_is_informational_and_business_scoped_safely(self):
+        self.make_order(product=self.toy)
+        cart, _ = Cart.objects.get_or_create(customer=self.other_customer)
+        CartItem.objects.create(cart=cart, product=self.toy, quantity=1)
+        CartItem.objects.create(cart=cart, product=self.food, quantity=1)
+        order = checkout(self.other_customer, SHIPPING)
+        refund = self.record_payment_refund(
+            order, amount="30.00", gateway_reference="SINGLE-VENDOR-REFUND"
+        )
+        self.assertTrue(PaymentRefund.objects.filter(pk=refund.pk).exists())
+
+        vendor_wide = self.stats()
+        self.assertEqual(vendor_wide["revenue_net"], "10.00")
+        self.assertEqual(
+            vendor_wide["unallocated_payment_refunds"],
+            {"amounts_by_currency": {"UGX": "30.00"}, "count_only": 0},
+        )
+        self.assertTrue(
+            vendor_wide["refund_limitations"][
+                "unallocated_payment_refunds_not_subtracted_from_revenue_net"
+            ]
+        )
+
+        business_scoped = self.stats(business=str(self.shop.pk))
+        self.assertEqual(
+            business_scoped["unallocated_payment_refunds"],
+            {"amounts_by_currency": {}, "count_only": 1},
+        )
+
+    def test_mixed_vendor_payment_refund_exposes_count_only_to_each_vendor(self):
+        self.make_order(product=self.toy)
+        cart, _ = Cart.objects.get_or_create(customer=self.other_customer)
+        CartItem.objects.create(cart=cart, product=self.toy, quantity=1)
+        CartItem.objects.create(cart=cart, product=self.other_toy, quantity=1)
+        order = checkout(self.other_customer, SHIPPING)
+        refund = self.record_payment_refund(
+            order, amount="5.00", gateway_reference="MIXED-VENDOR-REFUND"
+        )
+        self.assertTrue(PaymentRefund.objects.filter(pk=refund.pk).exists())
+
+        own_vendor = self.stats()
+        self.assertEqual(own_vendor["revenue_net"], "10.00")
+        self.assertEqual(
+            own_vendor["unallocated_payment_refunds"],
+            {"amounts_by_currency": {}, "count_only": 1},
+        )
+
+        self.client.force_authenticate(self.other_vendor)
+        other_vendor = self.client.get(reverse(DASHBOARD_URL)).json()
+        self.assertEqual(other_vendor["total_sales"], "0.00")
+        self.assertEqual(
+            other_vendor["unallocated_payment_refunds"],
+            {"amounts_by_currency": {}, "count_only": 1},
+        )

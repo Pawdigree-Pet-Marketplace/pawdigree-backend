@@ -5,19 +5,24 @@ keep changing statuses through the existing PATCH endpoints.
 """
 
 import uuid
+from decimal import Decimal
 
-from django.db.models import Exists, OuterRef, Q
+from django.conf import settings
+from django.db.models import Exists, OuterRef, Q, Sum
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import generics
 from rest_framework.exceptions import NotFound, ValidationError
+from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from bookings.models import Booking
 from businesses.models import Business
 from common.pagination import VendorTransactionPagination
 from common.permissions import IsVendor
 from orders.models import Order, OrderItem, VendorOrder
+from payments.models import PaymentRefund
 from pets.models import Pet
 
 from .serializers import (
@@ -209,3 +214,140 @@ class VendorBookingTransactionListView(VendorTransactionListView):
         if status_value:
             queryset = queryset.filter(status=status_value)
         return queryset
+
+
+@extend_schema(
+    tags=["vendor-dashboard"],
+    summary="Vendor dashboard statistics",
+    description=(
+        "Orders counts distinct customer checkouts containing one or more "
+        "of this vendor's businesses. Paid merchandise and pet sales only. "
+        "Unpaid pet reservations, cancelled vendor orders and bookings are "
+        "excluded from revenue_net. VendorOrder refunds are reported "
+        "separately and are not subtracted again. Confirmed payment-level "
+        "refunds are informational and are never deducted from revenue_net. "
+        "Their amounts are shown only when the full checkout is within the "
+        "vendor's scope; mixed-vendor checkouts are represented by count only."
+    ),
+    parameters=[BUSINESS_PARAM],
+)
+class VendorDashboardStatsView(APIView):
+    permission_classes = (IsVendor,)
+
+    def get_business_id(self):
+        raw = self.request.query_params.get("business")
+        if not raw:
+            return None
+        try:
+            business_id = uuid.UUID(raw)
+        except ValueError:
+            raise ValidationError({"business": "Not a valid business id."})
+        if not Business.objects.filter(pk=business_id, vendor=self.request.user).exists():
+            raise NotFound("Business not found.")
+        return business_id
+
+    def get(self, request):
+        business_id = self.get_business_id()
+
+        vendor_orders = VendorOrder.objects.filter(
+            business__vendor=request.user,
+            order__status=Order.Status.PAID,
+        ).exclude(status=VendorOrder.Status.CANCELLED)
+        if business_id:
+            vendor_orders = vendor_orders.filter(business_id=business_id)
+
+        vendor_orders = vendor_orders.filter(
+            Q(items__product__isnull=False) | Q(items__pet__isnull=False)
+        ).distinct().prefetch_related("items")
+
+        merchandise_sales = Decimal("0.00")
+        pet_sales = Decimal("0.00")
+        confirmed_vendor_refunds = Decimal("0.00")
+        refund_required = Decimal("0.00")
+
+        for vendor_order in vendor_orders:
+            for item in vendor_order.items.all():
+                subtotal = item.subtotal
+                if item.product_id:
+                    merchandise_sales += subtotal
+                elif item.pet_id:
+                    pet_sales += subtotal
+
+        refund_orders = VendorOrder.objects.filter(business__vendor=request.user)
+        if business_id:
+            refund_orders = refund_orders.filter(business_id=business_id)
+        for vendor_order in refund_orders:
+            if vendor_order.refund_status == VendorOrder.RefundStatus.REFUNDED:
+                confirmed_vendor_refunds += vendor_order.refund_amount
+            elif vendor_order.refund_status == VendorOrder.RefundStatus.REQUIRED:
+                refund_required += vendor_order.refund_amount
+
+        scoped_vendor_orders = VendorOrder.objects.filter(
+            order_id=OuterRef("payment__order_id"),
+            business__vendor=request.user,
+        )
+        outside_refund_scope = VendorOrder.objects.filter(
+            order_id=OuterRef("payment__order_id")
+        )
+        if business_id:
+            scoped_vendor_orders = scoped_vendor_orders.filter(business_id=business_id)
+            outside_refund_scope = outside_refund_scope.exclude(business_id=business_id)
+        else:
+            # At the vendor-wide level, the full payment is safe to show only
+            # when no other vendor participated in the checkout.
+            outside_refund_scope = outside_refund_scope.exclude(
+                business__vendor=request.user
+            )
+
+        payment_refunds = PaymentRefund.objects.filter(Exists(scoped_vendor_orders))
+        count_only_payment_refunds = payment_refunds.filter(
+            Exists(outside_refund_scope)
+        ).count()
+        safe_payment_refunds = payment_refunds.filter(~Exists(outside_refund_scope))
+        unallocated_payment_refunds = {
+            row["currency"]: str(row["amount"].quantize(Decimal("0.01")))
+            for row in safe_payment_refunds.order_by()
+            .values("currency")
+            .annotate(amount=Sum("amount"))
+        }
+
+        total_sales = (merchandise_sales + pet_sales).quantize(Decimal("0.01"))
+        confirmed_vendor_refunds = confirmed_vendor_refunds.quantize(Decimal("0.01"))
+        refund_required = refund_required.quantize(Decimal("0.01"))
+        # Cancelled VendorOrders are already excluded from total_sales. Their
+        # refund amounts are reported separately; subtracting them again from
+        # total_sales would double-count the cancellation.
+        revenue_net = total_sales
+
+        bookings = Booking.objects.filter(
+            service__business__vendor=request.user,
+            status=Booking.Status.PENDING,
+        )
+        if business_id:
+            bookings = bookings.filter(service__business_id=business_id)
+
+        return Response({
+            "currency": settings.PAYMENT_CURRENCY,
+            "total_sales": str(total_sales),
+            "orders": vendor_orders.values("order_id").distinct().count(),
+            "revenue_net": str(revenue_net),
+            "pending_bookings": bookings.count(),
+            "breakdown": {
+                "merchandise_sales": str(merchandise_sales.quantize(Decimal("0.01"))),
+                "pet_sales": str(pet_sales.quantize(Decimal("0.01"))),
+                "vendor_refunds_confirmed": str(confirmed_vendor_refunds),
+                "vendor_refunds_required": str(refund_required),
+            },
+            "unallocated_payment_refunds": {
+                "amounts_by_currency": unallocated_payment_refunds,
+                "count_only": count_only_payment_refunds,
+            },
+            "refund_limitations": {
+                "cancelled_vendor_orders_excluded": True,
+                "payment_level_refunds_not_allocated_to_vendor_orders": True,
+                "mixed_vendor_payment_refund_amount_withheld": True,
+                "business_scoped_refund_amount_withheld_when_checkout_has_other_businesses": True,
+                "unallocated_payment_refunds_informational_only": True,
+                "unallocated_payment_refunds_not_subtracted_from_revenue_net": True,
+            },
+        })
