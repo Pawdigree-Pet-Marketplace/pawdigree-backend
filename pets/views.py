@@ -182,7 +182,7 @@ def public_pet_queryset():
         OpenApiParameter(
             "search",
             str,
-            description="Matches name, breed, species or description.",
+            description="Matches name, breed, species, description, business name or town.",
         ),
         OpenApiParameter("breed", str, description="Exact breed, any case."),
         OpenApiParameter(

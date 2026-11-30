@@ -162,3 +162,39 @@ def test_pagination_keeps_filters(api_client, make_pet):
 
     page_two = api_client.get(URL, {"breed": "husky", "page": 2})
     assert len(page_two.json()["results"]) == 1
+
+@pytest.mark.parametrize(
+    "term, expected",
+    [
+        ("happy", "Here"),
+        ("HAPPY PAWS", "Here"),
+        ("kampala", "Here"),
+        ("other", "There"),
+        ("entebbe", "There"),
+    ],
+)
+def test_search_matches_business_name_and_town(
+    api_client,
+    make_pet,
+    another_vendor,
+    another_vendor_business,
+    term,
+    expected,
+):
+    make_pet(name="Here")
+    make_pet(
+        name="There", vendor=another_vendor, business=another_vendor_business
+    )
+
+    response = api_client.get(URL, {"search": term})
+    assert response.status_code == 200
+    assert names(response) == {expected}
+
+
+def test_search_by_business_name_finds_nothing_for_unknown_name(
+    api_client, make_pet
+):
+    make_pet(name="Here")
+    response = api_client.get(URL, {"search": "nowhere"})
+    assert response.status_code == 200
+    assert names(response) == set()
