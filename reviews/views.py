@@ -1,3 +1,6 @@
+import uuid
+
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import (
     OpenApiParameter,
@@ -5,12 +8,14 @@ from drf_spectacular.utils import (
     extend_schema_view,
 )
 from rest_framework import generics, status
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from audit.services import record as record_audit
+from businesses.models import Business
 from common.permissions import ADMIN_ROLES, IsAdmin, IsVendor
 
 from .models import Review, ReviewReply
@@ -21,6 +26,7 @@ from .serializers import (
     ReviewSerializer,
     ReviewUpdateSerializer,
     ReviewVisibilitySerializer,
+    VendorReviewSerializer,
 )
 from .services import (
     check_eligibility,
@@ -35,6 +41,59 @@ class ReviewPagination(PageNumberPagination):
     page_size = 10
     page_size_query_param = "page_size"
     max_page_size = 50
+
+
+@extend_schema(
+    tags=["reviews"],
+    summary="Reviews across my businesses (vendors)",
+    description=(
+        "Canonical vendor dashboard endpoint: GET /api/vendor/reviews/. "
+        "GET /api/reviews/vendor/ remains as an alias. Both return the same "
+        "vendor-owned reviews and support the optional business filter."
+    ),
+    parameters=[
+        OpenApiParameter(
+            "business",
+            str,
+            description="Only one UUID business owned by the vendor.",
+        )
+    ],
+)
+class VendorReviewListView(generics.ListAPIView):
+    serializer_class = VendorReviewSerializer
+    permission_classes = (IsVendor,)
+    pagination_class = ReviewPagination
+
+    def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return Review.objects.none()
+
+        queryset = Review.objects.filter(is_visible=True).filter(
+            Q(product__business__vendor=self.request.user)
+            | Q(service__business__vendor=self.request.user)
+            | Q(pet__business__vendor=self.request.user)
+        ).select_related(
+            "customer",
+            "product__business",
+            "service__business",
+            "pet__business",
+        ).prefetch_related("replies__author")
+
+        raw = self.request.query_params.get("business")
+        if raw:
+            try:
+                business_id = uuid.UUID(raw)
+            except ValueError:
+                raise ValidationError({"business": "Not a valid business id."})
+            if not Business.objects.filter(pk=business_id, vendor=self.request.user).exists():
+                raise NotFound("Business not found.")
+            queryset = queryset.filter(
+                Q(product__business_id=business_id)
+                | Q(service__business_id=business_id)
+                | Q(pet__business_id=business_id)
+            )
+
+        return queryset
 
 
 @extend_schema(

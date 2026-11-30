@@ -9,10 +9,13 @@ from .views import (
     ReviewListView,
     ReviewReplyListCreateView,
     ReviewReplyDeleteView,
+    VendorReviewListView,
 )
 
 urlpatterns = [
     path("", ReviewCreateView.as_view(), name="review-create"),
+    # Alias retained for clients already using the reviews route family.
+    path("vendor/", VendorReviewListView.as_view(), name="vendor-review-list"),
     path("mine/", MyReviewListView.as_view(), name="review-mine"),
     path("can-review/", ReviewEligibilityView.as_view(), name="review-can-review"),
     path("<int:pk>/", ReviewDetailView.as_view(), name="review-detail"),

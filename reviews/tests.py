@@ -4,10 +4,13 @@ Run with:  python manage.py test reviews
 """
 from datetime import timedelta
 from decimal import Decimal
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from unittest import mock
+from unittest import skipUnless
 
-from django.db import IntegrityError, connection, transaction
-from django.test import SimpleTestCase, TestCase
+from django.db import IntegrityError, close_old_connections, connection, transaction
+from django.test import SimpleTestCase, TestCase, TransactionTestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
@@ -1068,14 +1071,25 @@ class CreateReplyServiceTests(ReviewTestCase):
             review_id=self.review.pk,
             body="First reply.",
         )
-        with self.assertRaises(ValidationError) as ctx:
-            create_reply(
-                author=self.vendor,
-                review_id=self.review.pk,
-                body="Second reply.",
-            )
+        with CaptureQueriesContext(connection) as queries:
+            with self.assertRaises(ValidationError) as ctx:
+                create_reply(
+                    author=self.vendor,
+                    review_id=self.review.pk,
+                    body="Second reply.",
+                )
+        self.assertTrue(
+            any("FOR UPDATE" in query["sql"].upper() for query in queries)
+        )
         self.assertIn("body", ctx.exception.detail)
         self.assertEqual(ReviewReply.objects.count(), 1)
+
+    def test_customer_and_admin_can_still_add_multiple_replies(self):
+        for author in (self.customer, self.admin):
+            create_reply(author=author, review_id=self.review.pk, body="First reply.")
+            create_reply(author=author, review_id=self.review.pk, body="Second reply.")
+
+        self.assertEqual(ReviewReply.objects.count(), 4)
 
     def test_vendor_can_reply_to_a_different_review(self):
         second_review = add_review(self.other, product=self.product)
@@ -1091,6 +1105,52 @@ class CreateReplyServiceTests(ReviewTestCase):
         )
         self.assertEqual(ReviewReply.objects.count(), 2)
         self.assertEqual(reply2.review, second_review)
+
+
+@skipUnless(
+    connection.vendor == "postgresql",
+    "PostgreSQL row-lock behavior is required for this concurrency test.",
+)
+class VendorReplyConcurrencyTests(TransactionTestCase):
+    """Exercise concurrent vendor replies against PostgreSQL row locking."""
+
+    def setUp(self):
+        self.customer = make_user("replyracecustomer", User.Role.CUSTOMER)
+        self.vendor = make_user("replyracevendor", User.Role.VENDOR)
+        self.business = make_business(self.vendor, name="Reply Race Shop")
+        self.category = make_category(name="Reply Race Toys")
+        self.product = make_product(self.business, self.category)
+        self.review = add_review(self.customer, product=self.product)
+
+    def test_only_one_simultaneous_vendor_reply_is_created(self):
+        start_together = Barrier(2)
+
+        def attempt_reply(body):
+            close_old_connections()
+            try:
+                start_together.wait(timeout=15)
+                create_reply(
+                    author=self.vendor,
+                    review_id=self.review.pk,
+                    body=body,
+                )
+                return "created"
+            except ValidationError:
+                return "rejected"
+            finally:
+                close_old_connections()
+
+        with mock.patch("reviews.services.notify_review_reply"):
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                results = list(
+                    executor.map(attempt_reply, ("First reply", "Second reply"))
+                )
+
+        self.assertCountEqual(results, ["created", "rejected"])
+        self.assertEqual(
+            ReviewReply.objects.filter(review=self.review, author=self.vendor).count(),
+            1,
+        )
 
 
 # --------------------------------------------------------------------------
@@ -1139,9 +1199,132 @@ class ReviewSerializerRepliesTests(ReviewTestCase):
         data = self._review_data()
         r = data["replies"][0]
         self.assertEqual(
-            set(r.keys()), {"id", "review_id", "author_name", "author_role", "body", "created_at"}
+            set(r.keys()),
+            {"id", "review_id", "author_name", "author_role", "body", "created_at"},
         )
         self.assertEqual(r["review_id"], self.review.pk)
+
+
+class VendorWideReviewTests(ReviewTestCase):
+    def setUp(self):
+        super().setUp()
+        self.url = reverse("vendor-review-list-exact")
+
+    def test_vendor_reviews_url_resolves_exactly(self):
+        client = self.login(self.vendor)
+        canonical = client.get("/api/vendor/reviews/")
+        alias = client.get("/api/reviews/vendor/")
+        self.assertEqual(canonical.status_code, 200)
+        self.assertEqual(alias.status_code, 200)
+        self.assertEqual(alias.json(), canonical.json())
+        self.assertEqual(self.url, "/api/vendor/reviews/")
+
+    def test_vendor_sees_product_service_and_pet_reviews(self):
+        second_business = make_business(self.vendor, name="Second Review Shop")
+        service = make_service(second_business, name="Pet Spa")
+        pet = make_pet(self.vendor, second_business, name="Bella")
+
+        product_review = add_review(self.customer, rating=5, comment="Great toy", product=self.product)
+        service_review = add_review(self.other, rating=4, comment="Good spa", service=service)
+        pet_review = add_review(self.customer, rating=3, comment="Nice pet", pet=pet)
+
+        response = self.login(self.vendor).get(self.url)
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["count"], 3)
+
+        rows = {row["id"]: row for row in data["results"]}
+        self.assertEqual(rows[product_review.pk]["item_type"], "product")
+        self.assertEqual(rows[product_review.pk]["item_name"], "Chew toy")
+        self.assertEqual(rows[product_review.pk]["business_name"], "Review Shop")
+        self.assertEqual(rows[service_review.pk]["item_type"], "service")
+        self.assertEqual(rows[service_review.pk]["item_name"], "Pet Spa")
+        self.assertEqual(rows[pet_review.pk]["item_type"], "pet")
+        self.assertEqual(rows[pet_review.pk]["customer_name"], "Customer")
+        self.assertNotIn("email", response.content.decode())
+
+    def test_vendor_review_pagination(self):
+        for index in range(12):
+            paginated_product = make_product(
+                self.business,
+                self.category,
+                name=f"Paginated Toy {index}",
+                price="10.00",
+                stock=5,
+            )
+            add_review(
+                self.other if index % 2 else self.customer,
+                rating=(index % 5) + 1,
+                comment=f"Review {index}",
+                product=paginated_product,
+            )
+
+        response = self.login(self.vendor).get(self.url, {"page_size": 5})
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["count"], 12)
+        self.assertEqual(len(data["results"]), 5)
+        self.assertIsNotNone(data["next"])
+
+    def test_business_filter_and_foreign_review_access(self):
+        second_business = make_business(self.vendor, name="Filtered Shop")
+        second_service = make_service(second_business, name="Filtered Service")
+        own_review = add_review(self.customer, product=self.product)
+        add_review(self.other, service=second_service)
+
+        own = self.login(self.vendor).get(
+            self.url, {"business": str(self.business.pk)}
+        )
+        self.assertEqual(own.status_code, 200)
+        self.assertEqual(own.json()["count"], 1)
+        self.assertEqual(own.json()["results"][0]["id"], own_review.pk)
+
+        other_vendor = make_user("othervendorreview", User.Role.VENDOR)
+        other_business = make_business(other_vendor, name="Other Review Shop")
+        other_product = make_product(
+            other_business, self.category, name="Other Toy", price="99.00", stock=5
+        )
+        foreign_review = add_review(self.customer, product=other_product)
+
+        all_current_vendor_reviews = self.login(self.vendor).get(self.url)
+        self.assertEqual(all_current_vendor_reviews.status_code, 200)
+        self.assertEqual(all_current_vendor_reviews.json()["count"], 2)
+        self.assertNotIn(
+            foreign_review.pk,
+            [row["id"] for row in all_current_vendor_reviews.json()["results"]],
+        )
+
+        not_owned = self.login(self.vendor).get(
+            self.url, {"business": str(other_business.pk)}
+        )
+        malformed = self.login(self.vendor).get(self.url, {"business": "bad-id"})
+        self.assertEqual(not_owned.status_code, 404)
+        self.assertEqual(malformed.status_code, 400)
+
+        self.assertEqual(
+            self.login(other_vendor).get(self.url).json()["count"], 1
+        )
+
+    def test_customer_cannot_access_vendor_reviews(self):
+        response = self.login(self.customer).get(self.url)
+        self.assertEqual(response.status_code, 403)
+
+    def test_existing_replies_are_embedded_and_remain_replyable(self):
+        review = add_review(self.customer, rating=5, comment="Thanks", product=self.product)
+        vendor_client = self.login(self.vendor)
+
+        response = vendor_client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        row = next(row for row in response.json()["results"] if row["id"] == review.pk)
+        self.assertEqual(row["replies"], [])
+
+        reply_url = reverse("review-replies", kwargs={"pk": review.pk})
+        reply = vendor_client.post(reply_url, {"body": "We appreciate it!"}, format="json")
+        self.assertEqual(reply.status_code, 201)
+
+        refreshed = vendor_client.get(self.url).json()["results"]
+        row = next(row for row in refreshed if row["id"] == review.pk)
+        self.assertEqual(row["replies"][0]["body"], "We appreciate it!")
 
 
 # --------------------------------------------------------------------------

@@ -127,3 +127,31 @@ class ReviewReplySerializer(serializers.ModelSerializer):
 
     def get_author_name(self, obj) -> str:
         return short_name(obj.author)
+
+
+class VendorReviewSerializer(serializers.ModelSerializer):
+    customer_name = serializers.SerializerMethodField()
+    item_type = serializers.CharField(source="target_kind", read_only=True)
+    item_name = serializers.SerializerMethodField()
+    item_id = serializers.IntegerField(source="target_pk", read_only=True)
+    business_id = serializers.UUIDField(source="business.id", read_only=True)
+    business_name = serializers.CharField(source="business.name", read_only=True)
+    replies = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Review
+        fields = (
+            "id", "customer_name", "rating", "comment", "created_at",
+            "item_type", "item_id", "item_name", "business_id",
+            "business_name", "replies",
+        )
+        read_only_fields = fields
+
+    def get_customer_name(self, obj) -> str:
+        return short_name(obj.customer)
+
+    def get_item_name(self, obj) -> str:
+        return obj.target.name
+
+    def get_replies(self, obj) -> list:
+        return ReviewReplySerializer(obj.replies.all(), many=True).data

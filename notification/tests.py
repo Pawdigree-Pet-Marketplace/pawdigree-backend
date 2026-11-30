@@ -537,10 +537,10 @@ class ReviewNotificationTests(NotificationTestCase):
         self.assertEqual(notes(self.customer, T.REVIEW_REPLY).count(), 1)
         self.assertEqual(notes(self.vendor, T.REVIEW_REPLY).count(), 1)
 
-    def test_several_replies_are_allowed(self):
-        for user in (self.vendor, self.other, self.admin, self.vendor):
+    def test_replies_from_different_authors_are_allowed(self):
+        for user in (self.vendor, self.other, self.admin):
             self.reply(user)
-        self.assertEqual(self.review.replies.count(), 4)
+        self.assertEqual(self.review.replies.count(), 3)
 
     def test_another_vendor_cannot_reply(self):
         with self.assertRaises(PermissionDenied):
@@ -553,15 +553,21 @@ class ReviewNotificationTests(NotificationTestCase):
 
     def test_replies_over_the_api(self):
         url = reverse("review-replies", kwargs={"pk": self.review.pk})
-        self.assertEqual(self.login(self.other).post(url, {"body": "Same here"}).status_code, 201)
+        customer_response = self.login(self.other).post(
+            url, {"body": "Same here"}
+        )
+        self.assertEqual(customer_response.status_code, 403)
+        self.assertEqual(self.review.replies.count(), 0)
         self.assertEqual(APIClient().post(url, {"body": "x"}).status_code, 401)
         self.assertEqual(
             self.login(self.vendor2).post(url, {"body": "x"}).status_code, 403
         )
+        vendor_response = self.login(self.vendor).post(url, {"body": "Thanks!"})
+        self.assertEqual(vendor_response.status_code, 201)
         public = APIClient().get(url)
         self.assertEqual(public.status_code, 200)
         self.assertEqual(public.data["count"], 1)
-        self.assertEqual(public.data["results"][0]["author_role"], User.Role.CUSTOMER)
+        self.assertEqual(public.data["results"][0]["author_role"], User.Role.VENDOR)
 
     def test_only_author_or_admin_can_delete_a_reply(self):
         reply = create_reply(author=self.other, review_id=self.review.pk, body="Hi")

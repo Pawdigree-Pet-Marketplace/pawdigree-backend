@@ -123,28 +123,29 @@ def create_review(*, customer, kind, target_id, rating, comment=""):
 def create_reply(*, author, review_id, body):
     """Customers and admins can reply to any visible review; a vendor only
     on reviews of their own business's items."""
-    review = get_object_or_404(
-        Review.objects.select_related(
-            "customer", "product__business", "service__business", "pet__business"
-        ),
-        pk=review_id,
-        is_visible=True,
-    )
     body = (body or "").strip()
     if not body:
         raise ValidationError({"body": "Write something first."})
 
-    if author.role == User.Role.VENDOR and review.business.vendor_id != author.pk:
-        raise PermissionDenied(
-            "Only the business that owns this item can reply as a vendor."
+    with transaction.atomic():
+        review = get_object_or_404(
+            Review.objects.select_for_update(of=("self",)).select_related(
+                "customer", "product__business", "service__business", "pet__business"
+            ),
+            pk=review_id,
+            is_visible=True,
         )
 
-    if author.role == User.Role.VENDOR and ReviewReply.objects.filter(
-        review=review, author=author
-    ).exists():
-        raise ValidationError({"body": "You have already replied to this review."})
+        if author.role == User.Role.VENDOR and review.business.vendor_id != author.pk:
+            raise PermissionDenied(
+                "Only the business that owns this item can reply as a vendor."
+            )
 
-    with transaction.atomic():
+        if author.role == User.Role.VENDOR and ReviewReply.objects.filter(
+            review=review, author=author
+        ).exists():
+            raise ValidationError({"body": "You have already replied to this review."})
+
         reply = ReviewReply.objects.create(review=review, author=author, body=body)
         after_commit(lambda: notify_review_reply(reply.pk))
     return reply
