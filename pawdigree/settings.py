@@ -106,6 +106,7 @@ INSTALLED_APPS = [
     'reviews',
     'admin_reports',
     'comparisons',
+    'messaging',
 ]
 
 PAYMENT_CURRENCY = "UGX"  # the currency your gateway account uses

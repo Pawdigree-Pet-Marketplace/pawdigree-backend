@@ -36,6 +36,8 @@ urlpatterns = [
     path('api/schema/',SpectacularAPIView.as_view(),name='schema',),
     path('api/docs/',SpectacularSwaggerView.as_view(url_name='schema'), name='swagger-ui', ),
     path('api/notification/', include('notification.urls')),
+    path('api/conversations/', include('messaging.urls')),
+    path('api/vendor/conversations/', include('messaging.vendor_urls')),
     path("api/country-codes/", include("countries.urls")),
     path('api/health/', HealthView.as_view(), name='health'),
 ]

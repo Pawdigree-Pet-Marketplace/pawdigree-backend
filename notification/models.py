@@ -33,6 +33,9 @@ class Notification(models.Model):
         BUSINESS_VERIFICATION = "BUSINESS_VERIFICATION", "Business verification"
         NEW_REVIEW = "NEW_REVIEW", "New review"
         REVIEW_REPLY = "REVIEW_REPLY", "Review reply"
+        # General customer/vendor messaging
+        CONVERSATION_NEW = "CONVERSATION_NEW", "New conversation"
+        CONVERSATION_MESSAGE = "CONVERSATION_MESSAGE", "New conversation message"
 
     notification_id = models.AutoField(primary_key=True)
     user = models.ForeignKey(
