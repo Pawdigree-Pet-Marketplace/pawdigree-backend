@@ -198,3 +198,26 @@ def test_search_by_business_name_finds_nothing_for_unknown_name(
     response = api_client.get(URL, {"search": "nowhere"})
     assert response.status_code == 200
     assert names(response) == set()
+
+
+def test_business_filter_returns_only_that_business(
+    api_client, make_pet, vendor_business, another_vendor, another_vendor_business
+):
+    make_pet(name="Here")
+    make_pet(
+        name="There", vendor=another_vendor, business=another_vendor_business
+    )
+
+    response = api_client.get(URL, {"business": str(vendor_business.pk)})
+
+    assert response.status_code == 200
+    assert names(response) == {"Here"}
+
+
+def test_invalid_business_id_returns_400(api_client, make_pet):
+    make_pet(name="Here")
+
+    response = api_client.get(URL, {"business": "not-a-uuid"})
+
+    assert response.status_code == 400
+    assert "business" in response.json()

@@ -113,6 +113,10 @@ def filter_public_pets(queryset, params):
     if vendor:
         queryset = queryset.filter(business__name__icontains=vendor)
 
+    business = _business_id(params, errors)
+    if business:
+        queryset = queryset.filter(business_id=business)
+
     locations = _values(params, "location")
     if locations:
         match = Q()
