@@ -196,6 +196,11 @@ def public_pet_queryset():
             description="Part of the business name, any case.",
         ),
         OpenApiParameter(
+            "business",
+            str,
+            description="Exact business id (UUID). Use it to list one shop's pets.",
+        ),
+        OpenApiParameter(
             "location",
             str,
             description="Town or district, any case. Repeat it or use commas.",
