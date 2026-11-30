@@ -12,6 +12,7 @@ from .views import (
     BusinessReapplyView,
     BusinessSubmitView,
     BusinessVerificationStatusView,
+    PublicBusinessDetailView,
     PublicBusinessListView,
     VendorBusinessResponseView,
     BusinessWithdrawView,        
@@ -20,6 +21,7 @@ from .views import (
 urlpatterns = [
     path("", BusinessListCreateView.as_view(), name="business-list"),
     path("public/", PublicBusinessListView.as_view(), name="business-public-list",),
+    path("public/<uuid:pk>/", PublicBusinessDetailView.as_view(), name="business-public-detail"),
     path("verification-status/", BusinessVerificationStatusView.as_view(), name="business-verification-status",),
     path("<uuid:pk>/response/", VendorBusinessResponseView.as_view(), name="business-vendor-response",),
     path("<uuid:business_id>/category-requests/", BusinessCategoryRequestView.as_view(), name="business-category-requests",),

@@ -45,6 +45,42 @@ class BusinessListCreateView(generics.ListCreateAPIView):
         serializer.save(vendor=self.request.user)
 
 
+def public_businesses():
+    """Active, approved businesses with their approved categories."""
+    approved_categories = BusinessCategory.objects.filter(
+        approval_status=BusinessCategory.ApprovalStatus.APPROVED,
+        category__is_active=True,
+    ).select_related("category")
+
+    return Business.objects.filter(
+        verification_status=Business.VerificationStatus.APPROVED,
+        is_active=True,
+    ).prefetch_related(
+        Prefetch(
+            "business_categories",
+            queryset=approved_categories,
+        )
+    )
+
+
+@extend_schema(
+    tags=["businesses"],
+    summary="Get one approved vendor",
+    description=(
+        "Public details of one active, approved business. Returns 404 for "
+        "a business that is unknown, not approved or inactive. "
+        "Authentication is not required."
+    ),
+)
+class PublicBusinessDetailView(generics.RetrieveAPIView):
+    serializer_class = PublicBusinessSerializer
+    permission_classes = (AllowAny,)
+    authentication_classes = ()
+
+    def get_queryset(self):
+        return public_businesses()
+
+
 @extend_schema(
     tags=["businesses"],
     summary="List approved vendors",
@@ -59,20 +95,7 @@ class PublicBusinessListView(generics.ListAPIView):
     authentication_classes = ()
 
     def get_queryset(self):
-        approved_categories = BusinessCategory.objects.filter(
-            approval_status=BusinessCategory.ApprovalStatus.APPROVED,
-            category__is_active=True,
-        ).select_related("category")
-
-        queryset = Business.objects.filter(
-            verification_status=Business.VerificationStatus.APPROVED,
-            is_active=True,
-        ).prefetch_related(
-            Prefetch(
-                "business_categories",
-                queryset=approved_categories,
-            )
-        )
+        queryset = public_businesses()
 
         search = self.request.query_params.get("search", "").strip()
         city_district = self.request.query_params.get(
