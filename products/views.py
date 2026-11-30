@@ -206,9 +206,14 @@ class PublicProductListView(generics.ListAPIView):
             return None
 
         try:
-            return Decimal(value)
+            number = Decimal(value)
         except InvalidOperation:
+            number = None
+
+        if number is None or not number.is_finite():
             raise serializers.ValidationError({name: "Enter a valid number."})
+
+        return number
 
     def get_queryset(self):
         params = self.request.query_params
