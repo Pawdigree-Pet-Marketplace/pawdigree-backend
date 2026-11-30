@@ -174,6 +174,17 @@ class PublicProductListTests(TestCase):
         self.assertEqual(response.data["count"], 1)
         self.assertEqual(response.data["results"][0]["name"], "In Stock")
 
+    def test_non_finite_price_returns_400(self):
+        for name in ("price_min", "price_max"):
+            for value in ("NaN", "Infinity", "-Infinity"):
+                with self.subTest(name=name, value=value):
+                    response = self.client.get(self.url, {name: value})
+
+                    self.assertEqual(
+                        response.status_code, status.HTTP_400_BAD_REQUEST
+                    )
+                    self.assertIn(name, response.data)
+
     def test_sort_by_price(self):
         self.make_product(name="Middle", price="15.00")
         self.make_product(name="Cheap", price="5.00")
