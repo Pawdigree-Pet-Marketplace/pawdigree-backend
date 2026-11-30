@@ -94,6 +94,8 @@ def filter_public_pets(queryset, params):
             | Q(breed__icontains=search)
             | Q(species__icontains=search)
             | Q(description__icontains=search)
+            | Q(business__name__icontains=search)
+            | Q(business__city_district__icontains=search)
         )
 
     breed = params.get("breed", "").strip()
