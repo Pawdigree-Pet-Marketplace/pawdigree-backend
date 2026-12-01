@@ -216,6 +216,7 @@ class PublicBusinessSerializer(serializers.ModelSerializer):
         model = Business
         fields = (
             "id",
+            "slug",
             "name",
             "description",
             "contact",

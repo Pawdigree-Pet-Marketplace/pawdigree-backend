@@ -83,6 +83,19 @@ class PublicBusinessDetailView(generics.RetrieveAPIView):
 
 @extend_schema(
     tags=["businesses"],
+    summary="Get one approved vendor by slug",
+    description=(
+        "Same response as the lookup by id, using the readable slug, for "
+        "example bam-bam-pawws. Returns 404 for an unknown slug or a "
+        "business that is not approved or inactive."
+    ),
+)
+class PublicBusinessBySlugView(PublicBusinessDetailView):
+    lookup_field = "slug"
+
+
+@extend_schema(
+    tags=["businesses"],
     summary="List approved vendors",
     description=(
         "Public listing of active businesses whose verification status "
