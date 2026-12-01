@@ -454,6 +454,9 @@ class CustomerProfileSerializer(
             'last_name',
             'email',
             'phone',
+            'delivery_address',
+            'delivery_city_district',
+            'delivery_instructions',
         )
 
     def validate_username(self, value):

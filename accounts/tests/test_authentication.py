@@ -502,3 +502,100 @@ def test_current_user_reports_account_status(is_active, expected_status):
     assert response.status_code == status.HTTP_200_OK
     assert response.data['isActive'] is is_active
     assert response.data['accountStatus'] == expected_status
+
+
+@pytest.mark.django_db
+def test_delivery_details_start_empty(customer):
+    user, _ = customer
+    client = APIClient()
+    client.force_authenticate(user=user)
+
+    response = client.get(reverse('customer-profile'))
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.data['delivery_address'] == ''
+    assert response.data['delivery_city_district'] == ''
+    assert response.data['delivery_instructions'] == ''
+
+
+@pytest.mark.django_db
+def test_customer_can_save_and_read_back_delivery_details(customer):
+    user, _ = customer
+    client = APIClient()
+    client.force_authenticate(user=user)
+
+    patch_response = client.patch(
+        reverse('customer-profile'),
+        {
+            'delivery_address': 'Plot 5, Bukoto Street',
+            'delivery_city_district': 'Kampala',
+            'delivery_instructions': 'Call when you reach the gate.',
+        },
+        format='json',
+    )
+    get_response = client.get(reverse('customer-profile'))
+
+    assert patch_response.status_code == status.HTTP_200_OK
+    assert get_response.data['delivery_address'] == 'Plot 5, Bukoto Street'
+    assert get_response.data['delivery_city_district'] == 'Kampala'
+    assert get_response.data['delivery_instructions'] == 'Call when you reach the gate.'
+
+
+@pytest.mark.django_db
+def test_updating_one_delivery_field_leaves_the_others_alone(customer):
+    user, _ = customer
+    client = APIClient()
+    client.force_authenticate(user=user)
+    client.patch(
+        reverse('customer-profile'),
+        {'delivery_address': 'Plot 5, Bukoto Street', 'delivery_city_district': 'Kampala'},
+        format='json',
+    )
+
+    response = client.patch(
+        reverse('customer-profile'),
+        {'delivery_instructions': 'Leave with the guard.'},
+        format='json',
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.data['delivery_address'] == 'Plot 5, Bukoto Street'
+    assert response.data['delivery_city_district'] == 'Kampala'
+    assert response.data['delivery_instructions'] == 'Leave with the guard.'
+
+
+@pytest.mark.django_db
+def test_customer_can_clear_delivery_instructions(customer):
+    user, _ = customer
+    client = APIClient()
+    client.force_authenticate(user=user)
+    client.patch(
+        reverse('customer-profile'),
+        {'delivery_instructions': 'Call first.'},
+        format='json',
+    )
+
+    response = client.patch(
+        reverse('customer-profile'),
+        {'delivery_instructions': ''},
+        format='json',
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.data['delivery_instructions'] == ''
+
+
+@pytest.mark.django_db
+def test_overlong_delivery_address_is_rejected(customer):
+    user, _ = customer
+    client = APIClient()
+    client.force_authenticate(user=user)
+
+    response = client.patch(
+        reverse('customer-profile'),
+        {'delivery_address': 'a' * 256},
+        format='json',
+    )
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert 'delivery_address' in response.data

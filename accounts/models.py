@@ -40,6 +40,11 @@ class User(AbstractUser):
         blank=True
     )
 
+    # Saved so checkout can be pre-filled. Each order keeps its own copy.
+    delivery_address = models.CharField(max_length=255, blank=True, default="")
+    delivery_city_district = models.CharField(max_length=100, blank=True, default="")
+    delivery_instructions = models.TextField(blank=True, default="")
+
     email = models.EmailField()
 
     is_email_verified = models.BooleanField(default=False)
