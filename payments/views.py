@@ -4,11 +4,27 @@ from rest_framework.exceptions import NotFound, PermissionDenied, ValidationErro
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from drf_spectacular.utils import extend_schema
+from rest_framework.pagination import PageNumberPagination
+from common.permissions import IsAdmin, IsCustomer, IsVendor
 
 from .gateways import GatewayError, GatewayEvent, get_gateway
 from .models import Payment
-from .serializers import PaymentSerializer, StartPaymentSerializer
-from .services import process_gateway_event, start_payment
+from .serializers import (
+    AdminPaymentFilterSerializer,
+    AdminPaymentSerializer,
+    PaymentSerializer,
+    StartPaymentSerializer,
+    VendorPaymentSerializer,
+)
+from .services import (
+    admin_payments,
+    customer_payments,
+    process_gateway_event,
+    start_payment,
+    vendor_payment_items,
+    vendor_payments,
+)
 
 
 class PaymentMethodListView(APIView):
@@ -140,3 +156,78 @@ class SandboxPaymentSimulationView(APIView):
         payment = process_gateway_event(event)
 
         return Response(PaymentSerializer(payment).data)
+    
+    
+class PaymentPagination(PageNumberPagination):
+    page_size = 20
+    page_size_query_param = "page_size"
+    max_page_size = 100
+
+
+@extend_schema(
+    tags=["payments"],
+    summary="My completed payments",
+    description="Only payments that went through, newest first.",
+)
+class MyPaymentListView(generics.ListAPIView):
+    serializer_class = PaymentSerializer
+    permission_classes = (IsAuthenticated, IsCustomer)
+    pagination_class = PaymentPagination
+
+    def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return Payment.objects.none()
+        return customer_payments(self.request.user)
+
+
+@extend_schema(
+    tags=["payments"],
+    summary="Completed payments for my products and pets (vendors)",
+    description=(
+        "Completed payments for orders that include the vendor's items. "
+        "vendor_amount is only the vendor's share of the order, and items lists "
+        "only the vendor's own items. Gateway details are never included."
+    ),
+)
+class VendorPaymentListView(generics.ListAPIView):
+    serializer_class = VendorPaymentSerializer
+    permission_classes = (IsAuthenticated, IsVendor)
+    pagination_class = PaymentPagination
+
+    def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return Payment.objects.none()
+        return vendor_payments(self.request.user)
+
+    def paginate_queryset(self, queryset):
+        page = super().paginate_queryset(queryset)
+        order_ids = [payment.order_id for payment in page or []]
+        self.items_by_order = vendor_payment_items(self.request.user, order_ids)
+        return page
+
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        context["items_by_order"] = getattr(self, "items_by_order", {})
+        return context
+
+
+@extend_schema(
+    tags=["payments"],
+    summary="All completed payments (administrators)",
+    description=(
+        "Filters: date_from and date_to (YYYY-MM-DD, on the paid date), method, and "
+        "search (gateway reference, customer email or order number)."
+    ),
+    parameters=[AdminPaymentFilterSerializer],
+)
+class AdminPaymentListView(generics.ListAPIView):
+    serializer_class = AdminPaymentSerializer
+    permission_classes = (IsAdmin,)
+    pagination_class = PaymentPagination
+
+    def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return Payment.objects.none()
+        filters = AdminPaymentFilterSerializer(data=self.request.query_params)
+        filters.is_valid(raise_exception=True)
+        return admin_payments(**filters.validated_data)

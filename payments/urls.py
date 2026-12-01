@@ -3,11 +3,14 @@ from django.urls import path
 
 from .refund_views import AdminMarkRefundedView, AdminRefundPaymentListView
 from .views import (
+    AdminPaymentListView,
+    MyPaymentListView,
     PaymentMethodListView,
     PaymentStatusView,
     PaymentWebhookView,
     SandboxPaymentSimulationView,
     StartPaymentView,
+    VendorPaymentListView,
 )
 
 urlpatterns = [
@@ -25,6 +28,9 @@ urlpatterns = [
         AdminMarkRefundedView.as_view(),
         name="payment-admin-mark-refunded",
     ),
+    path("mine/", MyPaymentListView.as_view(), name="payment-mine"),
+    path("vendor/", VendorPaymentListView.as_view(), name="payment-vendor-list"),
+    path("admin/", AdminPaymentListView.as_view(), name="payment-admin-list"),
 ]
 
 # Never register the simulation endpoint in production.

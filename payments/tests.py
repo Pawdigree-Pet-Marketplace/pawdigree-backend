@@ -1,12 +1,6 @@
 from django.test import TestCase
 
-"""Tests for the payments app, all in one file.Run everything that needs no internet and no real account: python manage.py test payments
-
-Run one class or one test:
-    python manage.py test payments.tests.ProcessGatewayEventTests
-    python manage.py test payments.tests.PesapalWebhookEndToEndTests.test_completed_payment_marks_order_paid
-
-What is in this file
+"""
 1. FIXTURES : helpers that create users, a business, a product and an order.If they fail, fix them once here and every test benefits.
 2. Fake gateway tests : the app's own logic, using the sandbox gateway.
 3. Pesapal tests : the Pesapal gateway with Pesapal's servers faked. They run against both the sandbox URL and the live URL, but never  send a request to either.
@@ -17,16 +11,19 @@ What is in this file
 import json
 import os
 import uuid
+import itertools
 from datetime import timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest import mock, skipUnless
 
 import requests
+from django.db import connection
 from django.conf import settings
 from django.core.cache import cache
 from django.core.exceptions import ImproperlyConfigured
 from django.test import RequestFactory, SimpleTestCase, TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework.exceptions import NotFound
@@ -35,9 +32,11 @@ from rest_framework.test import APIClient, APIRequestFactory, force_authenticate
 from accounts.models import User
 from businesses.models import Business
 from cart.models import Cart, CartItem
+from cart.tests.helpers import make_business, make_category, make_product, make_user
 from categories.models import Category
 from orders.models import Order, VendorOrder
 from orders.services import checkout, expire_overdue_orders
+from orders.tests.test_pet_checkout import PAYLOAD, make_pet
 from products.models import Product
 
 from .gateways import GatewayError, GatewayEvent
@@ -50,7 +49,7 @@ from .views import SandboxPaymentSimulationView
 # ---------------------------------------------------------------------------
 # Settings used by the tests
 # ---------------------------------------------------------------------------
-
+_refs = itertools.count(1)
 SANDBOX_GATEWAY = "payments.gateways.sandbox.SandboxGateway"
 PESAPAL_GATEWAY = "payments.gateways.pesapal.PesapalGateway"
 
@@ -1470,3 +1469,270 @@ class RunningServerSmokeTests(SimpleTestCase):
             404,
             "The fake-payment endpoint is reachable on the live server.",
         )
+
+def place_order(customer, *, products=(), pets=()):
+    cart, _ = Cart.objects.get_or_create(customer=customer)
+    CartItem.objects.filter(cart=cart).delete()
+    for product in products:
+        CartItem.objects.create(cart=cart, product=product, pet=None, quantity=1)
+    for pet in pets:
+        CartItem.objects.create(cart=cart, product=None, pet=pet, quantity=1)
+    return checkout(customer, PAYLOAD)
+
+
+def make_payment(order, status=Payment.Status.PAID, method="pesapal", paid_at=None):
+    if status == Payment.Status.PAID and paid_at is None:
+        paid_at = timezone.now()
+    return Payment.objects.create(
+        order=order,
+        method=method,
+        amount=order.total_amount,
+        currency="UGX",
+        status=status,
+        gateway_reference=f"PAW-LIST-{next(_refs)}",
+        paid_at=paid_at,
+    )
+
+
+class PaymentListBase(TestCase):
+    def setUp(self):
+        self.customer = make_user("payer1", User.Role.CUSTOMER)
+        self.other = make_user("payer2", User.Role.CUSTOMER)
+        self.vendor_a = make_user("payvendora", User.Role.VENDOR)
+        self.vendor_b = make_user("payvendorb", User.Role.VENDOR)
+        self.admin = make_user("payadmin", User.Role.ADMIN)
+        self.business_a = make_business(self.vendor_a, name="Shop A")
+        self.business_b = make_business(self.vendor_b, name="Shop B")
+        category = make_category()
+        self.product_a = make_product(self.business_a, category, name="Leash", price="10.00", stock=50)
+        self.product_b = make_product(self.business_b, category, name="Bowl", price="25.00", stock=50)
+        self.pet_a = make_pet(self.vendor_a, self.business_a, name="Rex")
+
+    def api(self, user=None):
+        client = APIClient()
+        if user:
+            client.force_authenticate(user)
+        return client
+
+    def paid(self, customer=None, products=None, **extra):
+        order = place_order(customer or self.customer, products=products or [self.product_a])
+        return make_payment(order, **extra)
+
+    def not_completed(self, customer=None):
+        """One payment in every status except PAID."""
+        others = (
+            Payment.Status.PENDING,
+            Payment.Status.FAILED,
+            Payment.Status.REFUND_REQUIRED,
+            Payment.Status.REFUNDED,
+        )
+        return [self.paid(customer, status=status) for status in others]
+
+    def ids(self, response):
+        return [row["id"] for row in response.data["results"]]
+
+
+# --------------------------------------------------------------------------
+# Customer
+# --------------------------------------------------------------------------
+class CustomerPaymentListTests(PaymentListBase):
+    url = property(lambda self: reverse("payment-mine"))
+
+    def test_lists_only_my_completed_payments(self):
+        mine = self.paid()
+        self.paid(customer=self.other)
+        self.not_completed()
+
+        response = self.api(self.customer).get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.ids(response), [mine.pk])
+
+    def test_newest_paid_first(self):
+        old = self.paid(paid_at=timezone.now() - timedelta(days=2))
+        new = self.paid(paid_at=timezone.now())
+        self.assertEqual(self.ids(self.api(self.customer).get(self.url)), [new.pk, old.pk])
+
+    def test_has_the_payment_fields_the_frontend_needs(self):
+        self.paid()
+        row = self.api(self.customer).get(self.url).data["results"][0]
+        for field in ("id", "order", "amount", "currency", "status", "method",
+                      "gateway_reference", "paid_at", "order_status"):
+            self.assertIn(field, row)
+        self.assertEqual(row["status"], "PAID")
+
+    def test_is_paginated(self):
+        for _ in range(3):
+            self.paid()
+        response = self.api(self.customer).get(self.url, {"page_size": 2})
+        self.assertEqual(response.data["count"], 3)
+        self.assertEqual(len(response.data["results"]), 2)
+        self.assertIsNotNone(response.data["next"])
+
+    def test_empty_list(self):
+        response = self.api(self.customer).get(self.url)
+        self.assertEqual(response.data["count"], 0)
+
+    def test_only_customers_can_use_it(self):
+        self.assertEqual(self.api().get(self.url).status_code, 401)
+        for user in (self.vendor_a, self.admin):
+            with self.subTest(role=user.role):
+                self.assertEqual(self.api(user).get(self.url).status_code, 403)
+
+
+# --------------------------------------------------------------------------
+# Administrator
+# --------------------------------------------------------------------------
+class AdminPaymentListTests(PaymentListBase):
+    url = property(lambda self: reverse("payment-admin-list"))
+
+    def test_sees_every_customers_completed_payments_only(self):
+        first = self.paid()
+        second = self.paid(customer=self.other)
+        self.not_completed()
+
+        response = self.api(self.admin).get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(sorted(self.ids(response)), sorted([first.pk, second.pk]))
+
+    def test_shows_who_paid(self):
+        payment = self.paid()
+        row = self.api(self.admin).get(self.url).data["results"][0]
+        self.assertEqual(row["customer_id"], self.customer.pk)
+        self.assertEqual(row["customer_email"], self.customer.email)
+        self.assertEqual(row["id"], payment.pk)
+
+    def test_filters_by_paid_date(self):
+        old = self.paid(paid_at=timezone.now() - timedelta(days=10))
+        new = self.paid()
+        cutoff = (timezone.localdate() - timedelta(days=5)).isoformat()
+
+        recent = self.api(self.admin).get(self.url, {"date_from": cutoff})
+        earlier = self.api(self.admin).get(self.url, {"date_to": cutoff})
+
+        self.assertEqual(self.ids(recent), [new.pk])
+        self.assertEqual(self.ids(earlier), [old.pk])
+
+    def test_filters_by_method(self):
+        card = self.paid(method="card")
+        self.paid(method="mobile_money")
+        response = self.api(self.admin).get(self.url, {"method": "CARD"})
+        self.assertEqual(self.ids(response), [card.pk])
+
+    def test_search_by_reference_email_and_order_number(self):
+        target = self.paid()
+        self.paid(customer=self.other)
+        for term in (target.gateway_reference, self.customer.email, str(target.order_id)):
+            with self.subTest(term=term):
+                response = self.api(self.admin).get(self.url, {"search": term})
+                self.assertIn(target.pk, self.ids(response))
+        response = self.api(self.admin).get(self.url, {"search": "no-such-reference"})
+        self.assertEqual(response.data["count"], 0)
+
+    def test_bad_filters_are_400(self):
+        admin = self.api(self.admin)
+        self.assertEqual(admin.get(self.url, {"date_from": "not-a-date"}).status_code, 400)
+        response = admin.get(self.url, {"date_from": "2026-12-31", "date_to": "2026-01-01"})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("date_from", response.data)
+
+    def test_customers_and_vendors_cannot_use_it(self):
+        self.assertEqual(self.api().get(self.url).status_code, 401)
+        for user in (self.customer, self.vendor_a):
+            with self.subTest(role=user.role):
+                self.assertEqual(self.api(user).get(self.url).status_code, 403)
+
+
+# --------------------------------------------------------------------------
+# Vendor
+# --------------------------------------------------------------------------
+class VendorPaymentListTests(PaymentListBase):
+    url = property(lambda self: reverse("payment-vendor-list"))
+
+    def test_sees_payments_for_their_products_only(self):
+        mine = self.paid(products=[self.product_a])
+        self.paid(products=[self.product_b])
+
+        response = self.api(self.vendor_a).get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.ids(response), [mine.pk])
+
+    def test_a_pet_sale_is_listed(self):
+        order = place_order(self.customer, pets=[self.pet_a])
+        payment = make_payment(order)
+
+        row = self.api(self.vendor_a).get(self.url).data["results"][0]
+
+        self.assertEqual(row["id"], payment.pk)
+        self.assertEqual(row["items"][0]["kind"], "pet")
+        self.assertEqual(row["items"][0]["name"], "Rex")
+
+    def test_a_mixed_order_shows_each_vendor_only_their_own_share(self):
+        order = place_order(self.customer, products=[self.product_a, self.product_b])
+        make_payment(order)
+
+        a = self.api(self.vendor_a).get(self.url).data["results"][0]
+        b = self.api(self.vendor_b).get(self.url).data["results"][0]
+
+        self.assertEqual(a["vendor_amount"], "10.00")
+        self.assertEqual([item["name"] for item in a["items"]], ["Leash"])
+        self.assertEqual(b["vendor_amount"], "25.00")
+        self.assertEqual([item["name"] for item in b["items"]], ["Bowl"])
+
+    def test_item_details(self):
+        self.paid(products=[self.product_a])
+        item = self.api(self.vendor_a).get(self.url).data["results"][0]["items"][0]
+        self.assertEqual(item["kind"], "product")
+        self.assertEqual(item["quantity"], 1)
+        self.assertEqual(item["unit_price"], "10.00")
+        self.assertEqual(item["line_total"], "10.00")
+        self.assertEqual(item["business"], "Shop A")
+
+    def test_payments_that_are_not_completed_are_left_out(self):
+        self.not_completed()
+        self.assertEqual(self.api(self.vendor_a).get(self.url).data["count"], 0)
+
+    def test_a_cancelled_vendor_order_is_shown_but_not_counted(self):
+        payment = self.paid(products=[self.product_a])
+        VendorOrder.objects.filter(order=payment.order).update(status=VendorOrder.Status.CANCELLED)
+
+        row = self.api(self.vendor_a).get(self.url).data["results"][0]
+
+        self.assertEqual(row["vendor_amount"], "0.00")
+        self.assertEqual(row["items"][0]["vendor_order_status"], VendorOrder.Status.CANCELLED)
+
+    def test_gateway_and_customer_details_are_never_exposed(self):
+        self.paid()
+        row = self.api(self.vendor_a).get(self.url).data["results"][0]
+        self.assertEqual(
+            set(row),
+            {"id", "order", "status", "currency", "vendor_amount", "paid_at", "items"},
+        )
+
+    def test_a_vendor_with_no_sales_gets_an_empty_list(self):
+        self.paid(products=[self.product_a])
+        stranger = make_user("novendorsales", User.Role.VENDOR)
+        self.assertEqual(self.api(stranger).get(self.url).data["count"], 0)
+
+    def test_does_not_run_more_queries_for_more_payments(self):
+        self.paid()
+        client = self.api(self.vendor_a)
+        client.get(self.url)  # warm up
+
+        with CaptureQueriesContext(connection) as one:
+            client.get(self.url)
+        for _ in range(3):
+            self.paid()
+        with CaptureQueriesContext(connection) as many:
+            response = client.get(self.url)
+
+        self.assertEqual(response.data["count"], 4)
+        self.assertEqual(len(many), len(one))
+
+    def test_only_vendors_can_use_it(self):
+        self.assertEqual(self.api().get(self.url).status_code, 401)
+        for user in (self.customer, self.admin):
+            with self.subTest(role=user.role):
+                self.assertEqual(self.api(user).get(self.url).status_code, 403)
