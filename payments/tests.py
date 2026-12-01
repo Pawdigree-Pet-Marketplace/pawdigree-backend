@@ -447,8 +447,39 @@ class PaymentStatusApiTests(SandboxCase):
         response = self.api_client(self.customer).get(
             reverse("payment-status", args=[self.order.pk])
         )
-        for field in ("gateway_payload", "gateway_transaction_id", "failure_reason"):
+        for field in ("gateway_payload", "failure_reason"):
             self.assertNotIn(field, response.data)
+
+    def test_shows_receipt_references(self):
+        self.api_start(self.customer)
+        payment = Payment.objects.get()
+        response = self.api_client(self.customer).get(
+            reverse("payment-status", args=[self.order.pk])
+        )
+
+        self.assertEqual(response.data["gateway_reference"], payment.gateway_reference)
+        self.assertEqual(
+            response.data["gateway_transaction_id"], payment.gateway_transaction_id
+        )
+        # Nothing is confirmed yet, so there is no code or channel.
+        self.assertEqual(response.data["confirmation_code"], "")
+        self.assertEqual(response.data["payment_channel"], "")
+
+    def test_confirmation_code_and_channel_come_from_the_gateway_payload(self):
+        self.api_start(self.customer)
+        payment = Payment.objects.get()
+        payment.gateway_payload = {
+            "confirmation_code": "ABC123",
+            "payment_method": "MtnUganda",
+        }
+        payment.save()
+
+        response = self.api_client(self.customer).get(
+            reverse("payment-status", args=[self.order.pk])
+        )
+
+        self.assertEqual(response.data["confirmation_code"], "ABC123")
+        self.assertEqual(response.data["payment_channel"], "MtnUganda")
 
     def test_another_customer_cannot_see_it(self):
         self.api_start(self.customer)
