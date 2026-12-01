@@ -4,7 +4,7 @@ from rest_framework import serializers
 
 from common.phone import normalize_phone_number
 
-from .models import Order, OrderItem, VendorOrder
+from .models import Order, OrderItem, VendorOrder, VendorOrderStatusEvent
 
 
 class CheckoutSerializer(serializers.Serializer):
@@ -39,14 +39,29 @@ class OrderItemSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+class VendorOrderStatusEventSerializer(serializers.ModelSerializer):
+    status = serializers.CharField(source="to_status", read_only=True)
+
+    class Meta:
+        model = VendorOrderStatusEvent
+        fields = ("status", "created_at")
+        read_only_fields = fields
+
+
 class VendorOrderSerializer(serializers.ModelSerializer):
     business_id = serializers.IntegerField(read_only=True)
     business_name = serializers.CharField(source="business.name", read_only=True)
     items = OrderItemSerializer(many=True, read_only=True)
+    status_history = VendorOrderStatusEventSerializer(
+        source="status_events", many=True, read_only=True
+    )
 
     class Meta:
         model = VendorOrder
-        fields = ("id", "business_id", "business_name", "status", "items")
+        fields = (
+            "id", "business_id", "business_name", "status",
+            "status_history", "items",
+        )
         read_only_fields = fields
 
 

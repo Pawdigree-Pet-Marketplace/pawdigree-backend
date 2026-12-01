@@ -22,7 +22,7 @@ from .notifications import (
     notify_refund_confirmed, notify_status_changed,
 )
 
-from .models import Order, OrderItem, VendorOrder
+from .models import Order, OrderItem, VendorOrder, VendorOrderStatusEvent
 
 TWO_PLACES = Decimal("0.01")
 
@@ -296,6 +296,14 @@ def mark_paid(order_id):
 
         order.status = Order.Status.PAID
         order.save(update_fields=["status", "updated_at"])
+        VendorOrderStatusEvent.objects.bulk_create(
+            VendorOrderStatusEvent(
+                vendor_order_id=vendor_order_id,
+                from_status=VendorOrder.Status.PENDING_PAYMENT,
+                to_status=VendorOrder.Status.PAID,
+            )
+            for vendor_order_id in order.vendor_orders.values_list("pk", flat=True)
+        )
         order.vendor_orders.update(
             status=VendorOrder.Status.PAID,
             updated_at=timezone.now(),
@@ -414,6 +422,12 @@ def change_status(vendor_order_id, new_status, actor, reason=""):
             ]
 
         vendor_order.save(update_fields=update_fields)
+        VendorOrderStatusEvent.objects.create(
+            vendor_order=vendor_order,
+            from_status=previous_status,
+            to_status=new_status,
+            changed_by=actor,
+        )
 
         # Vendors updating their own orders is routine and stays out of the
         # log; changes made by an administrator, and every cancellation of a

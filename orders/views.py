@@ -47,6 +47,7 @@ class CheckoutView(generics.GenericAPIView):
         order = Order.objects.prefetch_related(
             "vendor_orders__business",
             "vendor_orders__items__product",
+            "vendor_orders__status_events",
         ).get(pk=order.pk)
         return Response(OrderSerializer(order).data, status=status.HTTP_201_CREATED)
 
@@ -66,6 +67,7 @@ class CustomerOrderListView(generics.ListAPIView):
             .prefetch_related(
                 "vendor_orders__business",
                 "vendor_orders__items__product",
+                "vendor_orders__status_events"
             )
             .order_by("-created_at")
         )
@@ -98,6 +100,7 @@ class CustomerOrderDetailView(generics.RetrieveAPIView):
             .prefetch_related(
                 "vendor_orders__business",
                 "vendor_orders__items__product",
+                "vendor_orders__status_events",
             )
         )
 

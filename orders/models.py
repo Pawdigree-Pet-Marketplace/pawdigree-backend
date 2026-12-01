@@ -204,3 +204,27 @@ class OrderItem(TimeStampedModel):
             f"{self.item_name} x {self.quantity} "
             f"(Vendor order #{self.vendor_order_id})"
         )
+
+class VendorOrderStatusEvent(TimeStampedModel):
+    """One step in a vendor order's life, kept so customers can see a timeline."""
+
+    vendor_order = models.ForeignKey(
+        VendorOrder,
+        on_delete=models.CASCADE,
+        related_name="status_events",
+    )
+    from_status = models.CharField(max_length=20, blank=True, default="")
+    to_status = models.CharField(max_length=20, choices=VendorOrder.Status.choices)
+    changed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+
+    class Meta:
+        ordering = ("created_at", "id")
+
+    def __str__(self):
+        return f"{self.vendor_order_id}: {self.from_status or '-'} -> {self.to_status}"
