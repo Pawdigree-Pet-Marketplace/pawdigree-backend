@@ -6,6 +6,8 @@ from django.db import models
 from common.models import TimeStampedModel
 from common.validators import validate_image_upload
 
+from .slugs import unique_business_slug
+
 
 class Business(TimeStampedModel):
     """A vendor-owned business on the Pawdigree marketplace."""
@@ -34,6 +36,9 @@ class Business(TimeStampedModel):
         related_name="businesses",
     )
     name = models.CharField(max_length=150)
+    slug = models.SlugField(
+        max_length=160, unique=True, blank=True, editable=False
+    )
     description = models.TextField()
     contact = models.CharField(max_length=30)
     email = models.EmailField()
@@ -88,6 +93,13 @@ class Business(TimeStampedModel):
                name="marketplace_verific_763555_idx",
             ),
         )
+    def save(self, *args, **kwargs):
+        # The slug is made once, from the first name, and never changes, so a
+        # shared link keeps working after the business is renamed.
+        if not self.slug:
+            self.slug = unique_business_slug(self.name)
+        super().save(*args, **kwargs)
+
     def __str__(self):
         return self.name
 
