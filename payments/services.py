@@ -10,9 +10,14 @@ from rest_framework.exceptions import (
     PermissionDenied,
     ValidationError,
 )
+from collections import defaultdict
+from decimal import Decimal
+
+from django.db.models import DecimalField, Exists, ExpressionWrapper, F, OuterRef, Q, Subquery, Sum, Value
+from django.db.models.functions import Coalesce
 
 from accounts.models import User
-from orders.models import Order
+from orders.models import Order, OrderItem, VendorOrder
 from orders.services import cancel_unpaid_order, expire_overdue_orders, mark_paid
 
 from .gateways import GatewayError, get_gateway
@@ -121,3 +126,95 @@ def process_gateway_event(event):
         payment.save()
         
         return payment
+    
+
+MONEY = DecimalField(max_digits=14, decimal_places=2)
+LINE = ExpressionWrapper(F("unit_price") * F("quantity"), output_field=MONEY)
+ZERO = Decimal("0.00")
+
+
+def completed_payments():
+    """Payments that went through. Pending, failed and refund cases are left out."""
+    return (
+        Payment.objects.filter(status=Payment.Status.PAID)
+        .select_related("order")
+        .order_by(F("paid_at").desc(nulls_last=True), "-id")
+    )
+
+
+def customer_payments(customer):
+    return completed_payments().filter(order__customer=customer)
+
+
+def admin_payments(*, date_from=None, date_to=None, method="", search=""):
+    queryset = completed_payments().select_related("order__customer")
+    if date_from:
+        queryset = queryset.filter(paid_at__date__gte=date_from)
+    if date_to:
+        queryset = queryset.filter(paid_at__date__lte=date_to)
+    if method:
+        queryset = queryset.filter(method__iexact=method)
+
+    search = search.strip()
+    if search:
+        match = Q(gateway_reference__icontains=search) | Q(
+            order__customer__email__icontains=search
+        )
+        if search.isdigit():
+            match |= Q(order_id=int(search))
+        queryset = queryset.filter(match)
+    return queryset
+
+
+def vendor_payments(vendor):
+    """Completed payments for orders that include this vendor's items.
+
+    One order can hold items from several vendors, so `vendor_amount` is only
+    this vendor's share (cancelled vendor orders are not counted).
+    """
+    mine = VendorOrder.objects.filter(order=OuterRef("order_id"), business__vendor=vendor)
+    share = (
+        OrderItem.objects.filter(
+            vendor_order__order_id=OuterRef("order_id"),
+            vendor_order__business__vendor=vendor,
+        )
+        .exclude(vendor_order__status=VendorOrder.Status.CANCELLED)
+        .order_by()
+        .values("vendor_order__order_id")
+        .annotate(total=Sum(LINE))
+        .values("total")
+    )
+    return completed_payments().filter(Exists(mine)).annotate(
+        vendor_amount=Coalesce(
+            Subquery(share, output_field=MONEY), Value(ZERO), output_field=MONEY
+        )
+    )
+
+
+def vendor_payment_items(vendor, order_ids):
+    """This vendor's items for a page of orders, in one query (no N+1)."""
+    rows = (
+        OrderItem.objects.filter(
+            vendor_order__order_id__in=order_ids,
+            vendor_order__business__vendor=vendor,
+        )
+        .select_related("product", "pet", "vendor_order__business")
+        .order_by("id")
+    )
+    grouped = defaultdict(list)
+    for item in rows:
+        target = item.product or item.pet
+        grouped[item.vendor_order.order_id].append(
+            {
+                "kind": "product" if item.product_id else "pet",
+                "item_id": item.product_id or item.pet_id,
+                "name": target.name if target else "",
+                "business": item.vendor_order.business.name,
+                "quantity": item.quantity,
+                "unit_price": str(item.unit_price),
+                "line_total": str((item.unit_price * item.quantity).quantize(Decimal("0.01"))),
+                "vendor_order_id": item.vendor_order_id,
+                "vendor_order_status": item.vendor_order.status,
+            }
+        )
+    return grouped
