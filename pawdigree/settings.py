@@ -110,7 +110,10 @@ INSTALLED_APPS = [
 ]
 
 PAYMENT_CURRENCY = "UGX"  # the currency your gateway account uses
-PAYMENT_METHODS = ("pesapal",)
+# Methods that can take real payments. Empty until the networks are integrated.
+PAYMENT_AVAILABLE_METHODS = tuple(
+    code for code in os.environ.get("PAYMENT_AVAILABLE_METHODS", "").split(",") if code
+)
 PAYMENT_GATEWAY_CLASS ="payments.gateways.sandbox.SandboxGateway" #"payments.gateways.pesapal.PesapalGateway"
 
 PESAPAL_BASE_URL = os.environ.get("PESAPAL_BASE_URL", "https://cybqa.pesapal.com/pesapalv3/api")

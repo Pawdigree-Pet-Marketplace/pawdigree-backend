@@ -66,7 +66,7 @@ BASE_SETTINGS = dict(
     DEBUG=True,
     SECURE_SSL_REDIRECT=False,
     CACHES=MEMORY_CACHE,
-    PAYMENT_METHODS=("pesapal",),
+    PAYMENT_AVAILABLE_METHODS=("card",),
     PAYMENT_CURRENCY="UGX",
     PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"],
 )
@@ -281,7 +281,7 @@ class PaymentTestCase(TestCase):
             client.force_authenticate(user=user)
         return client
 
-    def api_start(self, user, order_id=None, method="pesapal", **extra):
+    def api_start(self, user, order_id=None, method="card", **extra):
         if order_id is None:
             order_id = self.order.pk
         body = {"order_id": order_id, "method": method, **extra}
@@ -341,8 +341,27 @@ class PaymentMethodsApiTests(SandboxCase):
     def test_lists_methods_and_currency(self):
         response = self.api_client(self.customer).get(reverse("payment-methods"))
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.data["methods"], ["pesapal"])
+        self.assertEqual(
+            response.data["methods"],
+            [
+                {"code": "airtel_money", "label": "Airtel Money", "available": False},
+                {"code": "mtn_momo", "label": "MTN Mobile Money", "available": False},
+                {"code": "card", "label": "Card", "available": True},
+            ],
+        )
+        self.assertEqual(response.data["powered_by"], "Pesapal")
         self.assertEqual(response.data["currency"], "UGX")
+
+    def test_pesapal_is_never_offered_as_a_method(self):
+        response = self.api_client(self.customer).get(reverse("payment-methods"))
+        codes = [method["code"] for method in response.data["methods"]]
+        self.assertNotIn("pesapal", codes)
+
+    def test_no_method_is_available_until_it_is_enabled(self):
+        with self.settings(PAYMENT_AVAILABLE_METHODS=()):
+            response = self.api_client(self.customer).get(reverse("payment-methods"))
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(any(method["available"] for method in response.data["methods"]))
 
 
 class StartPaymentApiTests(SandboxCase):
@@ -353,7 +372,7 @@ class StartPaymentApiTests(SandboxCase):
         payment = Payment.objects.get(order=self.order)
         self.assertEqual(payment.status, Payment.Status.PENDING)
         self.assertEqual(payment.currency, "UGX")
-        self.assertEqual(payment.method, "pesapal")
+        self.assertEqual(payment.method, "card")
         self.assertTrue(payment.gateway_reference.startswith(f"PAW-{self.order.pk}-"))
         self.assertIn(payment.gateway_reference, response.data["payment_url"])
         self.assertEqual(response.data["status"], "PENDING")
@@ -363,6 +382,21 @@ class StartPaymentApiTests(SandboxCase):
 
         self.assertEqual(response.status_code, 201)
         self.assertEqual(Payment.objects.get(order=self.order).amount, self.total)
+
+    def test_an_unavailable_method_is_refused_and_creates_nothing(self):
+        response = self.api_start(self.customer, method="airtel_money")
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.data["code"], "payment_method_unavailable")
+        self.assertIn("Airtel Money", response.data["detail"])
+        self.assertFalse(Payment.objects.exists())
+
+    def test_an_unknown_method_is_refused(self):
+        response = self.api_start(self.customer, method="pesapal")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("method", response.data)
+        self.assertFalse(Payment.objects.exists())
 
     def test_starting_twice_returns_the_same_payment(self):
         first = self.api_start(self.customer)
@@ -499,7 +533,7 @@ class PaymentStatusApiTests(SandboxCase):
         self.assertEqual(response.status_code, 401)
 
     def test_status_follows_the_payment_result(self):
-        payment = start_payment(self.customer, self.order.pk, "pesapal")
+        payment = start_payment(self.customer, self.order.pk, "card")
         process_gateway_event(self.event(payment))
 
         response = self.api_client(self.customer).get(
@@ -515,7 +549,7 @@ class ProcessGatewayEventTests(SandboxCase):
 
     def setUp(self):
         super().setUp()
-        self.payment = start_payment(self.customer, self.order.pk, "pesapal")
+        self.payment = start_payment(self.customer, self.order.pk, "card")
 
     def test_success_marks_payment_and_order_paid(self):
         process_gateway_event(self.event(self.payment))
@@ -632,7 +666,7 @@ class SandboxGatewayTests(SandboxCase):
 
     def setUp(self):
         super().setUp()
-        self.payment = start_payment(self.customer, self.order.pk, "pesapal")
+        self.payment = start_payment(self.customer, self.order.pk, "card")
 
     def webhook_body(self, **overrides):
         body = {
@@ -750,7 +784,7 @@ class SandboxSimulationViewTests(SandboxCase):
 
     def setUp(self):
         super().setUp()
-        self.payment = start_payment(self.customer, self.order.pk, "pesapal")
+        self.payment = start_payment(self.customer, self.order.pk, "card")
 
     def simulate(self, user, data):
         request = APIRequestFactory().post("/sandbox/simulate/", data, format="json")
@@ -861,7 +895,7 @@ class PesapalGatewayTests(PesapalCase):
     def test_a_missing_ipn_id_is_a_configuration_error(self):
         with patch_pesapal(FakePesapal()), self.settings(PESAPAL_IPN_ID=""):
             with self.assertRaises(ImproperlyConfigured):
-                start_payment(self.customer, self.order.pk, "pesapal")
+                start_payment(self.customer, self.order.pk, "card")
         self.assertEqual(Payment.objects.count(), 0)
 
     def test_trailing_slash_in_the_base_url_is_harmless(self):
@@ -938,7 +972,7 @@ class PesapalGatewayTests(PesapalCase):
     def test_the_order_sent_to_pesapal_is_correct(self):
         fake = FakePesapal()
         with patch_pesapal(fake):
-            payment = start_payment(self.customer, self.order.pk, "pesapal")
+            payment = start_payment(self.customer, self.order.pk, "card")
 
         sent = fake.calls_to("/Transactions/SubmitOrderRequest")[0]
         payload = sent.kwargs["json"]
@@ -960,7 +994,7 @@ class PesapalGatewayTests(PesapalCase):
 
     def test_the_tracking_id_and_link_are_saved(self):
         with patch_pesapal(FakePesapal(tracking_id="track-999")):
-            payment = start_payment(self.customer, self.order.pk, "pesapal")
+            payment = start_payment(self.customer, self.order.pk, "card")
 
         self.assertEqual(payment.gateway_transaction_id, "track-999")
         self.assertEqual(payment.payment_url, "https://pesapal.test/pay/abc")
@@ -969,7 +1003,7 @@ class PesapalGatewayTests(PesapalCase):
     def test_the_cancellation_url_is_left_out_when_not_configured(self):
         fake = FakePesapal()
         with patch_pesapal(fake), self.settings(PESAPAL_CANCEL_URL=""):
-            start_payment(self.customer, self.order.pk, "pesapal")
+            start_payment(self.customer, self.order.pk, "card")
         payload = fake.calls_to("/Transactions/SubmitOrderRequest")[0].kwargs["json"]
         self.assertNotIn("cancellation_url", payload)
 
@@ -983,7 +1017,7 @@ class PesapalGatewayTests(PesapalCase):
         )
         with patch_pesapal(fake):
             with self.assertRaises(PaymentGatewayUnavailable):
-                start_payment(self.customer, self.order.pk, "pesapal")
+                start_payment(self.customer, self.order.pk, "card")
 
         self.assertEqual(Payment.objects.count(), 0)
 
@@ -994,14 +1028,14 @@ class PesapalGatewayTests(PesapalCase):
         )
         with patch_pesapal(fake):
             with self.assertRaises(PaymentGatewayUnavailable):
-                start_payment(self.customer, self.order.pk, "pesapal")
+                start_payment(self.customer, self.order.pk, "card")
         self.assertEqual(Payment.objects.count(), 0)
 
     def test_starting_twice_calls_pesapal_only_once(self):
         fake = FakePesapal()
         with patch_pesapal(fake):
-            first = start_payment(self.customer, self.order.pk, "pesapal")
-            second = start_payment(self.customer, self.order.pk, "pesapal")
+            first = start_payment(self.customer, self.order.pk, "card")
+            second = start_payment(self.customer, self.order.pk, "card")
 
         self.assertEqual(first.pk, second.pk)
         self.assertEqual(len(fake.calls_to("/Transactions/SubmitOrderRequest")), 1)
@@ -1117,7 +1151,7 @@ class PesapalGatewayTests(PesapalCase):
                 fake = FakePesapal()
 
                 with patch_pesapal(fake):
-                    payment = start_payment(customer, order.pk, "pesapal")
+                    payment = start_payment(customer, order.pk, "card")
                     fake.reference = payment.gateway_reference
                     fake.amount = payment.amount
                     response = self.client.post(
@@ -1161,7 +1195,7 @@ class PesapalWebhookEndToEndTests(PesapalCase):
         super().setUp()
         self.fake = FakePesapal()
         with patch_pesapal(self.fake):
-            self.payment = start_payment(self.customer, self.order.pk, "pesapal")
+            self.payment = start_payment(self.customer, self.order.pk, "card")
         self.fake.reference = self.payment.gateway_reference
         self.fake.amount = self.payment.amount
 
