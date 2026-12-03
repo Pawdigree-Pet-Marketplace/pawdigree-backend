@@ -1,7 +1,7 @@
+import hashlib
 import json
 import logging
 from decimal import Decimal, InvalidOperation
-import hashlib
 
 import requests
 from django.conf import settings
@@ -105,6 +105,7 @@ class PesapalGateway(PaymentGateway):
             "currency": payment.currency,
             "amount": float(payment.amount),
             "description": f"Pawdigree order #{order.pk}"[:100],
+            "redirect_mode": "TOP_WINDOW",
             "callback_url": settings.PESAPAL_CALLBACK_URL.format(order_id=order.pk),
             "notification_id": settings.PESAPAL_IPN_ID,
             "billing_address": {
