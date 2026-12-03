@@ -1,7 +1,21 @@
 import uuid
+from collections import defaultdict
+from decimal import Decimal
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import (
+    DecimalField,
+    Exists,
+    ExpressionWrapper,
+    F,
+    OuterRef,
+    Q,
+    Subquery,
+    Sum,
+    Value,
+)
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.exceptions import (
@@ -10,19 +24,15 @@ from rest_framework.exceptions import (
     PermissionDenied,
     ValidationError,
 )
-from collections import defaultdict
-from decimal import Decimal
-
-from django.db.models import DecimalField, Exists, ExpressionWrapper, F, OuterRef, Q, Subquery, Sum, Value
-from django.db.models.functions import Coalesce
 
 from accounts.models import User
+from notification.services import after_commit
 from orders.models import Order, OrderItem, VendorOrder
 from orders.services import cancel_unpaid_order, expire_overdue_orders, mark_paid
 
 from .gateways import GatewayError, get_gateway
+from .methods import PAYMENT_METHODS, is_available
 from .models import Payment
-from notification.services import after_commit
 from .notifications import notify_payment_failed, notify_payment_needs_refund
 
 
@@ -30,6 +40,20 @@ class PaymentGatewayUnavailable(APIException):
     status_code = status.HTTP_502_BAD_GATEWAY
     default_detail = "The payment service is unavailable. Please try again."
     default_code = "gateway_unavailable"
+
+
+class PaymentMethodUnavailable(APIException):
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    default_code = "payment_method_unavailable"
+    default_detail = "This payment method is currently unavailable."
+
+    def __init__(self, label):
+        super().__init__(
+            {
+                "detail": f"{label} is currently unavailable. It will be available soon.",
+                "code": self.default_code,
+            }
+        )
 
 
 def start_payment(customer, order_id, method):
@@ -41,8 +65,11 @@ def start_payment(customer, order_id, method):
     if customer.role != User.Role.CUSTOMER:
         raise PermissionDenied("Only customers can pay for orders.")
 
-    if method not in settings.PAYMENT_METHODS:
+    if method not in PAYMENT_METHODS:
         raise ValidationError({"method": "Choose a supported payment method."})
+
+    if not is_available(method):
+        raise PaymentMethodUnavailable(PAYMENT_METHODS[method])
 
     # An order past its window must be refused here, not paid.
     expire_overdue_orders()

@@ -1,14 +1,16 @@
 from django.conf import settings
+from drf_spectacular.utils import extend_schema
 from rest_framework import generics, serializers, status
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
+from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from drf_spectacular.utils import extend_schema
-from rest_framework.pagination import PageNumberPagination
+
 from common.permissions import IsAdmin, IsCustomer, IsVendor
 
 from .gateways import GatewayError, GatewayEvent, get_gateway
+from .methods import POWERED_BY, list_methods
 from .models import Payment
 from .serializers import (
     AdminPaymentFilterSerializer,
@@ -35,12 +37,11 @@ class PaymentMethodListView(APIView):
     def get(self, request):
         return Response(
             {
-                "methods": list(settings.PAYMENT_METHODS),
+                "methods": list_methods(),
+                "powered_by": POWERED_BY,
                 "currency": settings.PAYMENT_CURRENCY,
             }
         )
-
-
 class StartPaymentView(APIView):
     """Start paying for an order. Returns the link to send the customer to."""
 

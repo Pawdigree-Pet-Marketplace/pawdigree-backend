@@ -22,7 +22,7 @@ class AdminRefundTestCase(pt.SandboxCase):
         super().setUp()
         self.admin = pt.make_user("admin@test.com", User.Role.ADMIN)
         self.system_admin = pt.make_user("sysadmin@test.com", User.Role.SYSTEM_ADMIN)
-        self.payment = start_payment(self.customer, self.order.pk, "pesapal")
+        self.payment = start_payment(self.customer, self.order.pk, "card")
         self.pay_late(self.payment, self.order)
 
     def pay_late(self, payment, order):
@@ -33,7 +33,7 @@ class AdminRefundTestCase(pt.SandboxCase):
     def second_payment(self):
         customer = pt.make_user("customer2@test.com", User.Role.CUSTOMER)
         order = pt.make_order(customer, self.product, 1)
-        payment = start_payment(customer, order.pk, "pesapal")
+        payment = start_payment(customer, order.pk, "card")
         return customer, order, payment
 
     def refund_body(self, **overrides):
@@ -221,7 +221,7 @@ class DuplicateAndInvalidTests(AdminRefundTestCase):
         _customer, _order, pending = self.second_payment()
         customer3 = pt.make_user("customer3@test.com", User.Role.CUSTOMER)
         order3 = pt.make_order(customer3, self.product, 1)
-        paid = start_payment(customer3, order3.pk, "pesapal")
+        paid = start_payment(customer3, order3.pk, "card")
         process_gateway_event(self.event(paid))
 
         for label, payment in (("pending", pending), ("paid", paid)):
