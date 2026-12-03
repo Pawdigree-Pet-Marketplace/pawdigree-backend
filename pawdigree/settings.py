@@ -114,7 +114,10 @@ PAYMENT_CURRENCY = "UGX"  # the currency your gateway account uses
 PAYMENT_AVAILABLE_METHODS = tuple(
     code for code in os.environ.get("PAYMENT_AVAILABLE_METHODS", "").split(",") if code
 )
-PAYMENT_GATEWAY_CLASS ="payments.gateways.sandbox.SandboxGateway" #"payments.gateways.pesapal.PesapalGateway"
+# Sandbox by default. Set PAYMENT_GATEWAY_CLASS=payments.gateways.pesapal.PesapalGateway to use Pesapal.
+PAYMENT_GATEWAY_CLASS = os.environ.get(
+    "PAYMENT_GATEWAY_CLASS", "payments.gateways.sandbox.SandboxGateway"
+)
 
 PESAPAL_BASE_URL = os.environ.get("PESAPAL_BASE_URL", "https://cybqa.pesapal.com/pesapalv3/api")
 PESAPAL_CONSUMER_KEY = os.environ.get("PESAPAL_CONSUMER_KEY", "")
