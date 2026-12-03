@@ -986,6 +986,8 @@ class PesapalGatewayTests(PesapalCase):
         self.assertEqual(
             payload["callback_url"], f"https://frontend.test/payment/result/{self.order.pk}"
         )
+        # The result page must take over the whole window, not load inside the iframe.
+        self.assertEqual(payload["redirect_mode"], "TOP_WINDOW")
         self.assertEqual(payload["cancellation_url"], "https://frontend.test/payment/cancelled")
         self.assertLessEqual(len(payload["description"]), 100)
         self.assertEqual(payload["billing_address"]["email_address"], self.customer.email)
