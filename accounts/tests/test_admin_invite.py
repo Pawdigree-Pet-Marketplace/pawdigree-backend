@@ -13,7 +13,10 @@ from cart.tests.helpers import make_user
 PASSWORD = "BrandNewPassw0rd!y"
 
 
-@override_settings(ADMIN_PORTAL_URL="http://admin.test")
+@override_settings(
+    ADMIN_PORTAL_URL="http://admin.test",
+    EMAIL_ASSETS_URL="https://assets.test/email",
+)
 class AdminInviteTests(TestCase):
     def setUp(self):
         self.sysadmin = make_user("sysadmin1", User.Role.SYSTEM_ADMIN)
@@ -45,7 +48,39 @@ class AdminInviteTests(TestCase):
         email = mail.outbox[0]
         self.assertEqual(email.to, ["new.admin@example.com"])
         self.assertEqual(email.subject, "Your Pawdigree admin account")
-        self.assertIn("http://admin.test/set-password/?token=", email.body)
+        invite_url = next(
+            line
+            for line in email.body.splitlines()
+            if line.startswith("http://admin.test/set-password/?token=")
+        )
+        self.assertIn(invite_url, email.body)
+        self.assertIn("http://admin.test", email.body)
+        self.assertIn("link works once", email.body)
+        self.assertIn("expires in 3 days", email.body)
+
+        self.assertEqual(len(email.alternatives), 1)
+        html_content, content_type = email.alternatives[0]
+        self.assertEqual(content_type, "text/html")
+        self.assertIn("Hello New,", html_content)
+        self.assertIn(f'href="{invite_url}"', html_content)
+        self.assertIn(invite_url, html_content)
+        self.assertIn("http://admin.test", html_content)
+        self.assertIn("new.admin@example.com", html_content)
+
+        expected_assets = {
+            "https://assets.test/email/header-wave-with-logo.png",
+            "https://assets.test/email/pawprints.png",
+            "https://assets.test/email/coral-underline.png",
+            "https://assets.test/email/footer-paw.png",
+        }
+        for asset_url in expected_assets:
+            with self.subTest(asset=asset_url):
+                self.assertIn(asset_url, html_content)
+
+        self.assertNotIn("<svg", html_content.lower())
+        self.assertNotIn("data:image", html_content.lower())
+        self.assertNotIn("cid:", html_content.lower())
+        self.assertEqual(email.attachments, [])
 
     def test_creating_through_the_api_needs_no_password(self):
         self.client.force_authenticate(user=self.sysadmin)
