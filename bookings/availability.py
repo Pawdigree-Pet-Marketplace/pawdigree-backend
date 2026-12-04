@@ -13,7 +13,7 @@ def booking_tz():
     return ZoneInfo(settings.BOOKING_TIME_ZONE)
 
 
-def candidate_starts(service, day):
+def candidate_starts(service, day, weekly_slots=None):
     """Every start the weekly slots allow on one date, past or taken.
 
     Each weekly slot is cut into back-to-back starts the length of the
@@ -23,7 +23,10 @@ def candidate_starts(service, day):
     duration = timedelta(minutes=service.duration)
 
     candidates = []
-    for slot in service.availability_slots.filter(weekday=day.weekday()):
+    if weekly_slots is None:
+        weekly_slots = service.availability_slots.filter(weekday=day.weekday())
+
+    for slot in weekly_slots:
         start = datetime.combine(day, slot.start_time, tzinfo=tz)
         window_end = datetime.combine(day, slot.end_time, tzinfo=tz)
         while start + duration <= window_end:
@@ -94,3 +97,54 @@ def slot_problems(service, customer, starts):
         elif any(s < end and e > start for s, e in mine):
             problems[start] = "overlaps_your_booking"
     return problems
+
+
+def range_availability(service, first_day, last_day):
+    """Bookable and pending start times for every date from first_day to last_day.
+
+    Uses the same candidate_starts as slot_problems, so a time listed here
+    can't be refused for being outside the opening hours. Loads the weekly
+    slots and the active bookings once for the whole range.
+
+    Returns one {"date", "times", "pending_times"} entry per date, inclusive.
+    times can be booked now; pending_times are held by a pending booking.
+    Accepted bookings are in neither list.
+    """
+    available = service.availability_status == Service.AvailabilityStatus.AVAILABLE
+
+    weekly = {}
+    held = {}
+    if available:
+        for slot in service.availability_slots.all():
+            weekly.setdefault(slot.weekday, []).append(slot)
+
+        tz = booking_tz()
+        range_start = datetime.combine(first_day, time.min, tzinfo=tz)
+        range_end = datetime.combine(last_day + timedelta(days=1), time.min, tzinfo=tz)
+        held = dict(
+            Booking.objects.filter(
+                service=service,
+                status__in=ACTIVE_STATUSES,
+                start_at__gte=range_start,
+                start_at__lt=range_end,
+            ).values_list("start_at", "status")
+        )
+
+    now = timezone.now()
+    days = []
+    day = first_day
+    while day <= last_day:
+        times, pending_times = [], []
+        if available:
+            starts = candidate_starts(service, day, weekly.get(day.weekday(), []))
+            for start in sorted(starts):
+                if start <= now:
+                    continue
+                status = held.get(start)
+                if status is None:
+                    times.append(start)
+                elif status == Booking.Status.PENDING:
+                    pending_times.append(start)
+        days.append({"date": day, "times": times, "pending_times": pending_times})
+        day += timedelta(days=1)
+    return days
