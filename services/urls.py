@@ -5,14 +5,15 @@ from .views import (
     AdminPendingServiceListView,
     AdminServiceApproveView,
     AdminServiceRejectView,
+    PublicServiceDetailView,
     PublicServiceListView,
     ServiceAvailabilityCalendarView,
     ServiceCreateView,
     ServiceDetailView,
     ServiceSlotDeleteView,
     ServiceSlotListCreateView,
-    PublicServiceDetailView,
 )
+from .weekly_hours_views import ServiceWeeklyHoursView
 
 urlpatterns = [
     path("", ServiceCreateView.as_view(), name="service-create"),
@@ -52,4 +53,9 @@ urlpatterns = [
     path("<int:service_id>/slots/",  ServiceSlotListCreateView.as_view(), name="service-slot-list",),
     path("<int:service_id>/slots/<int:pk>/", ServiceSlotDeleteView.as_view(), name="service-slot-detail",),
     path("<int:service_id>/availability/", ServiceAvailabilityCalendarView.as_view(), name="service-availability",),
+    path(
+        "<int:service_id>/weekly-hours/",
+        ServiceWeeklyHoursView.as_view(),
+        name="service-weekly-hours",
+    ),
 ]
