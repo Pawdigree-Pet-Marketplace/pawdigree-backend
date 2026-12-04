@@ -39,6 +39,8 @@ class Booking(TimeStampedModel):
     )
     notes = models.TextField(blank=True)
     decision_reason = models.TextField(blank=True)
+    group_id = models.UUIDField(null=True, blank=True, db_index=True, editable=False)
+    price = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True, editable=False)
 
     class Meta:
         ordering = ("start_at",)
