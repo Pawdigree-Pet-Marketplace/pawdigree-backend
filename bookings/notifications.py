@@ -106,3 +106,39 @@ def notify_booking_reminder(booking_id):
         reference_id=booking.pk, reference_type="booking",
         event_key=f"booking-reminder:{booking.pk}:{int(booking.start_at.timestamp())}",
     )
+
+
+def notify_booking_group_created(group_id):
+    """One notification each for the vendor and the customer per booking group."""
+    bookings = list(
+        Booking.objects.select_related("service__business__vendor", "customer")
+        .filter(group_id=group_id)
+        .order_by("start_at")
+    )
+    if not bookings:
+        return
+
+    first, last = bookings[0], bookings[-1]
+    name, count = first.service.name, len(bookings)
+
+    if count == 1:
+        vendor_message = f"New booking request for {name} on {_when(first)}."
+        customer_message = (
+            f"Your booking request for {name} on {_when(first)} was sent to the vendor."
+        )
+    else:
+        span = f"{count} times, from {_when(first)} to {_when(last)}"
+        vendor_message = f"New booking request for {name}: {span}."
+        customer_message = (
+            f"Your booking request for {name} ({span}) was sent to the vendor. "
+            "The vendor will answer each time separately."
+        )
+
+    _vendor_notice(
+        first, T.BOOKING_NEW, vendor_message, f"booking-group-new:{group_id}:vendor"
+    )
+    create_notification(
+        first.customer, T.BOOKING_UPDATED, customer_message,
+        reference_id=first.pk, reference_type="booking",
+        event_key=f"booking-group-new:{group_id}:customer",
+    )
