@@ -70,6 +70,10 @@ class ServiceImageUploadTests(TestCase):
             "price": "30000.00",
             "duration": "60",
             "availability_status": "available",
+            "availability": (
+                '[{"weekday": 0, "start_time": "09:00", '
+                '"end_time": "17:00"}]'
+            ),
         }
 
     def test_vendor_can_create_service_with_multipart_image(self):

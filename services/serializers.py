@@ -26,6 +26,7 @@ class ServiceSerializer(serializers.ModelSerializer):
         ),
     )
     category_status = serializers.SerializerMethodField()
+    has_availability = serializers.SerializerMethodField()
 
     class Meta:
         model = Service
@@ -34,6 +35,7 @@ class ServiceSerializer(serializers.ModelSerializer):
             "business",
             "category",
             "category_status",
+            "has_availability",
             "name",
             "service_type",
             "description",
@@ -79,6 +81,9 @@ class ServiceSerializer(serializers.ModelSerializer):
             return "approved"
 
         return None
+
+    def get_has_availability(self, obj) -> bool:
+        return obj.availability_slots.exists()
 
     def validate_duration(self, value):
         if value <= 0:
@@ -148,6 +153,102 @@ class ServiceUpdateSerializer(ServiceSerializer):
     """Edit a service. The business it belongs to cannot be changed."""
 
     business = serializers.PrimaryKeyRelatedField(read_only=True)
+
+
+class ServiceCreateSerializer(ServiceSerializer):
+    """Create a service together with its weekly availability windows."""
+
+    availability = serializers.JSONField(write_only=True, required=True)
+
+    class Meta(ServiceSerializer.Meta):
+        fields = ServiceSerializer.Meta.fields + ("availability",)
+
+    def validate_availability(self, windows):
+        if not isinstance(windows, list):
+            raise serializers.ValidationError("Must be a list of windows.")
+        if not windows:
+            raise serializers.ValidationError(
+                "At least one availability window is required."
+            )
+
+        duration = self.initial_data.get("duration")
+        try:
+            duration = int(duration)
+        except (TypeError, ValueError):
+            # The duration field reports its own validation error.
+            return windows
+
+        normalized = []
+        per_day = {}
+        time_field = serializers.TimeField()
+        for window in windows:
+            if not isinstance(window, dict):
+                raise serializers.ValidationError("Each window must be an object.")
+            if not all(
+                key in window for key in ("weekday", "start_time", "end_time")
+            ):
+                raise serializers.ValidationError(
+                    "Each window must include weekday, start_time, and end_time."
+                )
+
+            weekday = window["weekday"]
+            if (
+                isinstance(weekday, bool)
+                or not isinstance(weekday, int)
+                or not 0 <= weekday <= 6
+            ):
+                raise serializers.ValidationError(
+                    "Weekday must be an integer from 0 to 6."
+                )
+            try:
+                start = time_field.run_validation(window["start_time"])
+                end = time_field.run_validation(window["end_time"])
+            except serializers.ValidationError as exc:
+                raise serializers.ValidationError(
+                    "Times must be in HH:MM format."
+                ) from exc
+            if end <= start:
+                raise serializers.ValidationError("End time must be after start time.")
+
+            minutes = int(
+                (
+                    datetime.combine(date.min, end)
+                    - datetime.combine(date.min, start)
+                ).total_seconds()
+                // 60
+            )
+            if minutes < duration:
+                raise serializers.ValidationError(
+                    f"Each window must be at least {duration} minutes long."
+                )
+            per_day.setdefault(weekday, []).append((start, end))
+            normalized.append(
+                {"weekday": weekday, "start_time": start, "end_time": end}
+            )
+
+        for day_windows in per_day.values():
+            if len(day_windows) > 3:
+                raise serializers.ValidationError(
+                    "No more than 3 windows are allowed per weekday."
+                )
+            day_windows.sort()
+            if any(
+                day_windows[i][0] < day_windows[i - 1][1]
+                for i in range(1, len(day_windows))
+            ):
+                raise serializers.ValidationError(
+                    "Windows on the same weekday must not overlap."
+                )
+        return normalized
+
+    @transaction.atomic
+    def create(self, validated_data):
+        windows = validated_data.pop("availability")
+        service = super().create(validated_data)
+        AvailabilitySlot.objects.bulk_create(
+            [AvailabilitySlot(service=service, **window) for window in windows]
+        )
+        return service
 
 
 class ServiceRejectSerializer(serializers.Serializer):

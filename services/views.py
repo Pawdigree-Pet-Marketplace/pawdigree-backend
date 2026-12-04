@@ -25,6 +25,7 @@ from .serializers import (
     AvailabilitySlotSerializer,
     PublicServiceSerializer,
     ServiceCalendarSerializer,
+    ServiceCreateSerializer,
     ServiceRejectSerializer,
     ServiceSerializer,
     ServiceUpdateSerializer,
@@ -72,7 +73,7 @@ def public_services():
             "Creates a service for a business owned by the "
             "authenticated vendor."
         ),
-        request=ServiceSerializer,
+        request=ServiceCreateSerializer,
         responses={201: ServiceSerializer},
     ),
 )
@@ -83,10 +84,17 @@ class ServiceCreateView(generics.ListCreateAPIView):
     permission_classes = (IsAuthenticated, IsVendor)
 
     def get_queryset(self):
-        return Service.objects.select_related("business").filter(
+        return Service.objects.select_related("business").prefetch_related(
+            "availability_slots",
+        ).filter(
             business__vendor=self.request.user,
             is_active=True,
         )
+
+    def get_serializer_class(self):
+        if self.request.method == "POST":
+            return ServiceCreateSerializer
+        return ServiceSerializer
 
 
 @extend_schema(
@@ -338,6 +346,7 @@ class AdminPendingServiceListView(generics.ListAPIView):
         return (
             Service.objects.pending_review()
             .select_related("business", "category")
+            .prefetch_related("availability_slots")
             .order_by("created_at")
         )
 

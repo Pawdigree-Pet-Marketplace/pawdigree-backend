@@ -40,6 +40,9 @@ def service_payload(business, category=None, **overrides):
         "description": "Bath and trim",
         "price": "30000.00",
         "duration": 60,
+        "availability": [
+            {"weekday": 0, "start_time": "09:00", "end_time": "17:00"},
+        ],
     }
     if category is not None:
         data["category"] = category.pk
