@@ -15,6 +15,7 @@ from .notifications import (
     notify_booking_admin_cancelled,
     notify_booking_cancelled,
     notify_booking_created,
+    notify_booking_group_created,
     notify_booking_rescheduled,
     notify_booking_status_changed,
 )
@@ -319,4 +320,5 @@ def create_bookings_bulk(customer, service, starts, notes=""):
                 slot_problems(service, customer, starts)
                 or {start: "already_booked" for start in starts}
             )
+        after_commit(lambda: notify_booking_group_created(group_id))
         return group_id, bookings
