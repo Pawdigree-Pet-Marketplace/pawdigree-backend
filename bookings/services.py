@@ -1,12 +1,15 @@
+import uuid
 from datetime import timedelta
 
+from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
 from django.utils import timezone
-from rest_framework.exceptions import NotFound, ValidationError
+from rest_framework.exceptions import APIException, NotFound, ValidationError
 
 from audit.services import record as record_audit
-from .availability import booking_tz, free_start_times
+from .availability import booking_tz, free_start_times, slot_problems
 from .models import ACTIVE_STATUSES, Booking
+from services.models import Service
 from notification.services import after_commit
 from .notifications import (
     notify_booking_admin_cancelled,
@@ -258,3 +261,62 @@ def reschedule_booking(customer, booking_id, new_start_at):
         
         after_commit(lambda: notify_booking_rescheduled(booking.pk))
     return booking
+
+
+class SlotConflict(APIException):
+    """409: some requested times can't be booked, with the reason for each."""
+
+    status_code = 409
+    default_detail = "Some of these times can't be booked."
+    default_code = "slot_conflict"
+
+    def __init__(self, problems):
+        slots = [
+            {"start_at": start.astimezone(booking_tz()).isoformat(), "reason": reason}
+            for start, reason in sorted(problems.items())
+        ]
+        super().__init__({"detail": self.default_detail, "slots": slots})
+
+
+def create_bookings_bulk(customer, service, starts, notes=""):
+    """Book several free start times of one service, all or nothing.
+
+    Every booking shares a new group_id and keeps the service's current
+    price. If any time can't be booked, nothing is created and SlotConflict
+    says why for each one.
+    """
+    if not starts:
+        raise ValidationError({"slots": "Choose at least one time."})
+    if len(set(starts)) != len(starts):
+        raise ValidationError({"slots": "The same time was sent twice."})
+
+    with transaction.atomic():
+        # Lock the customer, then the service, so requests for the same
+        # customer or the same service are checked one after the other.
+        get_user_model().objects.select_for_update().get(pk=customer.pk)
+        service = Service.objects.select_for_update().get(pk=service.pk)
+
+        problems = slot_problems(service, customer, starts)
+        if problems:
+            raise SlotConflict(problems)
+
+        group_id = uuid.uuid4()
+        duration = timedelta(minutes=service.duration)
+        bookings = [
+            Booking(
+                customer=customer, service=service, start_at=start,
+                end_at=start + duration, notes=notes,
+                group_id=group_id, price=service.price,
+            )
+            for start in sorted(starts)
+        ]
+        try:
+            with transaction.atomic():
+                bookings = Booking.objects.bulk_create(bookings)
+        except IntegrityError:
+            # A single booking slipped in between the check and the save.
+            raise SlotConflict(
+                slot_problems(service, customer, starts)
+                or {start: "already_booked" for start in starts}
+            )
+        return group_id, bookings
