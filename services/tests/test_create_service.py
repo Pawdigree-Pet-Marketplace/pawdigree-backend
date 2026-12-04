@@ -65,6 +65,9 @@ class CreateServiceTests(TestCase):
             "price": "50000.00",
             "duration": 60,
             "availability_status": "available",
+            "availability": [
+                {"weekday": 0, "start_time": "09:00", "end_time": "17:00"},
+            ],
         }
 
     def create_user(self, username, role):
