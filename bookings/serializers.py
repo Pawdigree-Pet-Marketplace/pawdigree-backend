@@ -38,6 +38,7 @@ class BookingSerializer(serializers.ModelSerializer):
         model = Booking
         fields = (
             "booking_id",
+            "group_id",
             "service",
             "service_name",
             "start_at",
@@ -62,6 +63,7 @@ class VendorBookingSerializer(serializers.ModelSerializer):
         model = Booking
         fields = (
             "booking_id",
+            "group_id",
             "customer_id",
             "customer_name",
             "service_name",
@@ -128,6 +130,7 @@ class AdminBookingSerializer(serializers.ModelSerializer):
         model = Booking
         fields = (
             "booking_id",
+            "group_id",
             "customer_id",
             "customer_name",
             "service_id",

@@ -92,6 +92,7 @@ class VendorBookingListTests(TestCase):
             set(row),
             {
                 "booking_id",
+                "group_id",
                 "customer_id",
                 "customer_name",
                 "service_name",
@@ -104,6 +105,7 @@ class VendorBookingListTests(TestCase):
             },
         )
         self.assertEqual(row["booking_id"], booking.booking_id)
+        self.assertIsNone(row["group_id"])
         self.assertEqual(row["customer_id"], self.customer.pk)
         self.assertEqual(row["customer_name"], "Jamie Customer")
         self.assertEqual(row["service_name"], "Dog Grooming")
