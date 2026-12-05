@@ -6,7 +6,7 @@ from services.views import public_services
 
 from .availability import booking_tz
 from .models import Booking
-from .pet_serializers import PetDetailsSerializer
+from .pet_serializers import PET_FIELDS, PetDetailsSerializer
 
 
 class FreeTimesQuerySerializer(serializers.Serializer):
@@ -52,6 +52,7 @@ class BookingSerializer(serializers.ModelSerializer):
             "status",
             "status_display",
             "notes",
+            *PET_FIELDS,
             "decision_reason",
             "created_at",
         )
@@ -77,6 +78,7 @@ class VendorBookingSerializer(serializers.ModelSerializer):
             "end_at",
             "status",
             "notes",
+            *PET_FIELDS,
             "decision_reason",
             "created_at",
         )
@@ -149,6 +151,7 @@ class AdminBookingSerializer(serializers.ModelSerializer):
             "end_at",
             "status",
             "notes",
+            *PET_FIELDS,
             "decision_reason",
             "created_at",
             "updated_at",
