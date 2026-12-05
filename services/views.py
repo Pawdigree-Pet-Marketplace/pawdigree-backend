@@ -388,6 +388,45 @@ class AdminPendingServiceListView(generics.ListAPIView):
         )
 
 
+@extend_schema(
+    tags=["services"],
+    summary="List services by review status (administrators)",
+    description=(
+        "Active services, newest first. Use ?status=pending (waiting for a "
+        "decision), approved, or rejected (the reason stays in "
+        "rejection_reason). Without status, every active service is "
+        "returned. Services a vendor has removed are not listed."
+    ),
+)
+class AdminServiceListView(generics.ListAPIView):
+    serializer_class = ServiceSerializer
+    permission_classes = (IsAdmin,)
+    pagination_class = PublicServicePagination
+
+    def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return Service.objects.none()
+
+        queryset = Service.objects.filter(is_active=True)
+        review_status = self.request.query_params.get("status")
+        if review_status == "pending":
+            queryset = queryset.pending_review()
+        elif review_status == "approved":
+            queryset = queryset.filter(approved=True)
+        elif review_status == "rejected":
+            queryset = queryset.filter(approved=False).exclude(rejection_reason="")
+        elif review_status:
+            raise serializers.ValidationError(
+                {"status": "Not a valid review status."}
+            )
+
+        return (
+            queryset.select_related("business", "category")
+            .prefetch_related("availability_slots")
+            .order_by("-created_at", "-service_id")
+        )
+
+
 class AdminServiceReviewBaseView(generics.GenericAPIView):
     serializer_class = ServiceSerializer
     permission_classes = (IsAdmin,)
