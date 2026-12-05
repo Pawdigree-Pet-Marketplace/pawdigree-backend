@@ -4,6 +4,7 @@ from .bulk_views import ServiceBulkTemplateView, ServiceBulkUploadView
 from .views import (
     AdminPendingServiceListView,
     AdminServiceApproveView,
+    AdminServiceListView,
     AdminServiceRejectView,
     PublicServiceDetailView,
     PublicServiceListView,
@@ -28,6 +29,7 @@ urlpatterns = [
         name="service-bulk-template",
     ),
     path("public/", PublicServiceListView.as_view(), name="service-public-list"),
+    path("admin/", AdminServiceListView.as_view(), name="service-admin-list"),
     path(
         "admin/pending/",
         AdminPendingServiceListView.as_view(),
