@@ -13,7 +13,6 @@ from bookings.tests.helpers import add_slot, at, future_date, make_service
 from cart.tests.helpers import make_business, make_user
 from notification.models import Notification
 
-
 LIST_URL = reverse("admin-booking-list")
 
 
