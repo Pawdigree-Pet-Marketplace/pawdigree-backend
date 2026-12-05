@@ -6,6 +6,7 @@ from services.views import public_services
 
 from .availability import booking_tz
 from .models import Booking
+from .pet_serializers import PetDetailsSerializer
 
 
 class FreeTimesQuerySerializer(serializers.Serializer):
@@ -25,7 +26,11 @@ class FreeTimesSerializer(serializers.Serializer):
     times = serializers.ListField(child=serializers.CharField())
     pending_times = serializers.ListField(child=serializers.CharField())
 
-class BookingCreateSerializer(serializers.Serializer):
+class BookingCreateSerializer(PetDetailsSerializer):
+    # The booking page doesn't send pet details yet, so a request with
+    # none is still accepted. Set to True once it does.
+    pet_required = False
+
     service = serializers.PrimaryKeyRelatedField(queryset=public_services())
     start_at = serializers.DateTimeField()
     notes = serializers.CharField(required=False, allow_blank=True)

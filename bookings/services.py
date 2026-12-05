@@ -21,7 +21,7 @@ from .notifications import (
 )
 
 
-def create_booking(customer, service, start_at, notes=""):
+def create_booking(customer, service, start_at, notes="", pet=None):
     """Book one free start time of a service for a customer."""
     day = start_at.astimezone(booking_tz()).date()
 
@@ -36,6 +36,7 @@ def create_booking(customer, service, start_at, notes=""):
             booking = Booking.objects.create(
                 customer=customer, service=service, start_at=start_at,
                 end_at=start_at + timedelta(minutes=service.duration), notes=notes,
+                **(pet or {}),
             )
             after_commit(lambda: notify_booking_created(booking.pk))
             return booking
@@ -279,7 +280,7 @@ class SlotConflict(APIException):
         super().__init__({"detail": self.default_detail, "slots": slots})
 
 
-def create_bookings_bulk(customer, service, starts, notes=""):
+def create_bookings_bulk(customer, service, starts, notes="", pet=None):
     """Book several free start times of one service, all or nothing.
 
     Every booking shares a new group_id and keeps the service's current
@@ -308,6 +309,7 @@ def create_bookings_bulk(customer, service, starts, notes=""):
                 customer=customer, service=service, start_at=start,
                 end_at=start + duration, notes=notes,
                 group_id=group_id, price=service.price,
+                **(pet or {}),
             )
             for start in sorted(starts)
         ]
