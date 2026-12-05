@@ -10,6 +10,7 @@ from services.views import public_services
 
 from .availability import booking_tz, range_availability
 from .models import Booking
+from .pet_serializers import pet_details
 from .serializers import (
     BookingCreateSerializer,
     BookingRescheduleSerializer,
@@ -171,7 +172,11 @@ class BookingCreateView(generics.GenericAPIView):
     def post(self, request):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        booking = create_booking(request.user, **serializer.validated_data)
+        data = serializer.validated_data
+        booking = create_booking(
+            request.user, data["service"], data["start_at"],
+            data.get("notes", ""), pet=pet_details(data),
+        )
         return Response(BookingSerializer(booking).data, status=status.HTTP_201_CREATED)
 
 

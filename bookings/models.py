@@ -19,6 +19,14 @@ class Booking(TimeStampedModel):
         COMPLETED = "completed", "Completed"
         CANCELLED = "cancelled", "Cancelled"
 
+    class PetType(models.TextChoices):
+        DOG = "dog", "Dog"
+        CAT = "cat", "Cat"
+        RABBIT = "rabbit", "Rabbit"
+        BIRD = "bird", "Bird"
+        FISH = "fish", "Fish"
+        OTHER = "other", "Other"
+
     booking_id = models.BigAutoField(primary_key=True)
     customer = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -41,6 +49,13 @@ class Booking(TimeStampedModel):
     decision_reason = models.TextField(blank=True)
     group_id = models.UUIDField(null=True, blank=True, db_index=True, editable=False)
     price = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True, editable=False)
+    # Pet details, copied onto every booking of one request. Blank for
+    # bookings made before these fields existed.
+    pet_type = models.CharField(max_length=20, choices=PetType.choices, blank=True)
+    pet_name = models.CharField(max_length=60, blank=True)
+    pet_breed = models.CharField(max_length=80, blank=True)
+    pet_age_months = models.PositiveIntegerField(null=True, blank=True)
+    symptoms = models.TextField(blank=True)
 
     class Meta:
         ordering = ("start_at",)

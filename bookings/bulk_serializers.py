@@ -4,6 +4,7 @@ from services.views import public_services
 
 from .availability import booking_tz
 from .models import Booking
+from .pet_serializers import PetDetailsSerializer
 
 MAX_SLOTS = 20
 MAX_DAYS = 7
@@ -15,7 +16,7 @@ class BulkSlotSerializer(serializers.Serializer):
     start_at = serializers.DateTimeField()
 
 
-class BulkBookingCreateSerializer(serializers.Serializer):
+class BulkBookingCreateSerializer(PetDetailsSerializer):
     service = serializers.PrimaryKeyRelatedField(queryset=public_services())
     notes = serializers.CharField(required=False, allow_blank=True)
     slots = BulkSlotSerializer(many=True)

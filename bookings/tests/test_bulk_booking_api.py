@@ -32,6 +32,8 @@ class BulkBookingApiTests(TestCase):
         payload = {
             "service": self.service.pk,
             "slots": [{"start_at": start.isoformat()} for start in starts],
+            "pet_type": "dog",
+            "pet_age_months": 24,
         }
         payload.update(extra)
         return self.client.post(URL, payload, format="json")

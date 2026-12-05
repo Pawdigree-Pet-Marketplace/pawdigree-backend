@@ -9,6 +9,7 @@ from .bulk_serializers import (
     BulkBookingCreateSerializer,
     BulkBookingResultSerializer,
 )
+from .pet_serializers import pet_details
 from .services import create_bookings_bulk
 
 
@@ -46,7 +47,8 @@ class BookingBulkCreateView(generics.GenericAPIView):
         starts = [slot["start_at"] for slot in data["slots"]]
 
         group_id, bookings = create_bookings_bulk(
-            request.user, data["service"], starts, data.get("notes", "")
+            request.user, data["service"], starts, data.get("notes", ""),
+            pet=pet_details(data),
         )
 
         payload = {
