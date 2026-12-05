@@ -8,7 +8,7 @@ from rest_framework.exceptions import ValidationError
 from common.permissions import IsCustomer, IsVendor
 from services.views import public_services
 
-from .availability import free_start_times
+from .availability import booking_tz, range_availability
 from .models import Booking
 from .serializers import (
     BookingCreateSerializer,
@@ -136,11 +136,18 @@ class ServiceFreeTimesView(generics.GenericAPIView):
         query.is_valid(raise_exception=True)
         day = query.validated_data["date"]
 
+        tz = booking_tz()
+        # The same rule as the range endpoint: times can be booked now,
+        # pending_times are held by a pending booking.
+        entry = range_availability(service, day, day)[0]
         payload = {
             "service_id": service.pk,
             "date": day,
             "duration": service.duration,
-            "times": [start.isoformat() for start in free_start_times(service, day)],
+            "times": [t.astimezone(tz).isoformat() for t in entry["times"]],
+            "pending_times": [
+                t.astimezone(tz).isoformat() for t in entry["pending_times"]
+            ],
         }
         return Response(FreeTimesSerializer(payload).data)
 
