@@ -1,5 +1,6 @@
 
 from django.db import transaction
+from django.db.models import Exists, OuterRef
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from drf_spectacular.utils import (
@@ -39,10 +40,15 @@ class PublicServicePagination(PageNumberPagination):
 
 
 def public_services():
-    """Services available to customers through active service categories."""
+    """Services available to customers through active service categories.
+
+    A service with no opening-hours windows stays hidden until the vendor
+    adds one, because customers could not book it anyway.
+    """
 
     return with_ratings(
         Service.objects.filter(
+            Exists(AvailabilitySlot.objects.filter(service=OuterRef("pk"))),
             approved=True,
             is_active=True,
             business__is_active=True,
