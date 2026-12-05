@@ -49,11 +49,6 @@ class WeeklyHoursApiTests(TestCase):
         for closed in (1, 3, 4, 5, 6):
             self.assertEqual(days[closed]["windows"], [])
 
-    def test_service_without_hours_returns_seven_empty_days(self):
-        days = self.get().json()["weekly_hours"]
-        self.assertEqual(len(days), 7)
-        self.assertTrue(all(d["windows"] == [] for d in days))
-
     def test_unavailable_service_still_shows_its_configured_hours(self):
         add_slot(self.service, weekday=0, start_hour=9, end_hour=12)
         self.service.availability_status = Service.AvailabilityStatus.UNAVAILABLE

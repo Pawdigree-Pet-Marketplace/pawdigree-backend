@@ -61,7 +61,12 @@ class AdminServiceReviewTests(TestCase):
             "duration": 30,
         }
         values.update(overrides)
-        return Service.objects.create(**values)
+        service = Service.objects.create(**values)
+        # Services without opening hours are hidden from customers.
+        service.availability_slots.create(
+            weekday=0, start_time="09:00", end_time="17:00"
+        )
+        return service
 
     def set_state(self, **fields):
         Service.objects.filter(pk=self.service.pk).update(**fields)
