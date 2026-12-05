@@ -265,7 +265,8 @@ class ServiceSlotListCreateView(generics.ListCreateAPIView):
     summary="Remove a time slot",
     description=(
         "Deletes one weekly time slot of the authenticated vendor's own "
-        "service. Another vendor's slot returns 404."
+        "service. Another vendor's slot returns 404. The last remaining "
+        "slot of a service cannot be deleted (400)."
     ),
 )
 class ServiceSlotDeleteView(generics.DestroyAPIView):
@@ -286,6 +287,36 @@ class ServiceSlotDeleteView(generics.DestroyAPIView):
             service__business__vendor=self.request.user,
             service__is_active=True,
         )
+
+    def destroy(self, request, *args, **kwargs):
+        with transaction.atomic():
+            slot = self.get_object()
+
+            # Hold a lock on the service row until the request ends, so two
+            # simultaneous deletes can't both see "another slot exists" and
+            # leave the service with none.
+            Service.objects.select_for_update(of=("self",)).get(
+                pk=slot.service_id
+            )
+
+            has_other_slot = (
+                AvailabilitySlot.objects.filter(service_id=slot.service_id)
+                .exclude(pk=slot.pk)
+                .exists()
+            )
+            if not has_other_slot:
+                raise serializers.ValidationError(
+                    {
+                        "detail": (
+                            "A service must keep at least one "
+                            "opening-hours window."
+                        )
+                    }
+                )
+
+            slot.delete()
+
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 @extend_schema(

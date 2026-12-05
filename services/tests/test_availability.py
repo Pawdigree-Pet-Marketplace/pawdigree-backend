@@ -158,6 +158,12 @@ class RemoveSlotTests(AvailabilityTestCase):
             service=self.service, weekday=0,
             start_time="09:00", end_time="12:00",
         )
+        # A service must keep at least one window, so deleting self.slot
+        # only works while another one is left.
+        self.other_slot = AvailabilitySlot.objects.create(
+            service=self.service, weekday=1,
+            start_time="09:00", end_time="12:00",
+        )
 
     def detail_url(self, service=None, slot=None):
         service = service or self.service
@@ -206,7 +212,9 @@ class RemoveSlotTests(AvailabilityTestCase):
 
         response = self.client.get(self.slots_url())
 
-        self.assertEqual(rows(response), [])
+        self.assertEqual(
+            [row["slot_id"] for row in rows(response)], [self.other_slot.pk]
+        )
         
         
 class CalendarTests(AvailabilityTestCase):
