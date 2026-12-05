@@ -23,6 +23,7 @@ class FreeTimesSerializer(serializers.Serializer):
     date = serializers.DateField()
     duration = serializers.IntegerField()
     times = serializers.ListField(child=serializers.CharField())
+    pending_times = serializers.ListField(child=serializers.CharField())
 
 class BookingCreateSerializer(serializers.Serializer):
     service = serializers.PrimaryKeyRelatedField(queryset=public_services())
