@@ -17,6 +17,20 @@ def _when(booking):
     return booking.start_at.astimezone(booking_tz()).strftime("%a %d %b, %H:%M")
 
 
+def _group_context(booking):
+    """" (1 of 3 in your request)" for a booking made together with others."""
+    if not booking.group_id:
+        return ""
+    ids = list(
+        Booking.objects.filter(group_id=booking.group_id)
+        .order_by("start_at", "pk")
+        .values_list("pk", flat=True)
+    )
+    if len(ids) < 2:
+        return ""
+    return f" ({ids.index(booking.pk) + 1} of {len(ids)} in your request)"
+
+
 def _vendor_notice(booking, ntype, message, key):
     business = booking.service.business
     create_notification(
@@ -39,11 +53,12 @@ def notify_booking_status_changed(booking_id, new_status):
     """Vendor accepted, declined or completed: tell the customer."""
     booking = _load(booking_id)
     name, when = booking.service.name, _when(booking)
+    group = _group_context(booking)
     if new_status == Booking.Status.ACCEPTED:
-        message = f"Your booking for {name} on {when} was confirmed."
+        message = f"Your booking for {name} on {when}{group} was confirmed."
     elif new_status == Booking.Status.DECLINED:
         reason = f" Reason: {booking.decision_reason}" if booking.decision_reason else ""
-        message = f"Your booking for {name} on {when} was declined.{reason}"
+        message = f"Your booking for {name} on {when}{group} was declined.{reason}"
     elif new_status == Booking.Status.COMPLETED:
         message = f"Your booking for {name} is complete. You can now leave a review."
     else:
