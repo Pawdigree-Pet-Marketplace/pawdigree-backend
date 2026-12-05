@@ -22,6 +22,10 @@ class Category(TimeStampedModel):
         choices=Kind.choices,
     )
     is_active = models.BooleanField(default=True)
+    # Veterinary and medical categories (Vet Check-up, Vaccination,
+    # Treatment): a booking must describe the pet's signs and symptoms.
+    # Set by an administrator.
+    requires_health_details = models.BooleanField(default=False)
 
     class Meta:
         db_table = "marketplace_category"

@@ -192,7 +192,8 @@ class PublicServiceListTests(TestCase):
             {
                 "service_id", "name", "service_type", "description", "price",
                 "duration", "availability_status", "category_name",
-                "business_name", "city_district", "image","review_count","average_rating"
+                "business_name", "city_district", "image","review_count","average_rating",
+                "requires_health_details",
             },
         )
         self.assertEqual(item["category_name"], self.category.name)
