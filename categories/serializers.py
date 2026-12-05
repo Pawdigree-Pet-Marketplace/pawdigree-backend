@@ -18,6 +18,7 @@ class CategorySerializer(serializers.ModelSerializer):
             "description",
             "kind",
             "is_active",
+            "requires_health_details",
         )
         read_only_fields = ("id", "slug")
 

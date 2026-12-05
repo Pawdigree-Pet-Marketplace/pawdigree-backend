@@ -27,6 +27,7 @@ class ServiceSerializer(serializers.ModelSerializer):
     )
     category_status = serializers.SerializerMethodField()
     has_availability = serializers.SerializerMethodField()
+    requires_health_details = serializers.SerializerMethodField()
 
     class Meta:
         model = Service
@@ -36,6 +37,7 @@ class ServiceSerializer(serializers.ModelSerializer):
             "category",
             "category_status",
             "has_availability",
+            "requires_health_details",
             "name",
             "service_type",
             "description",
@@ -84,6 +86,10 @@ class ServiceSerializer(serializers.ModelSerializer):
 
     def get_has_availability(self, obj) -> bool:
         return obj.availability_slots.exists()
+
+    def get_requires_health_details(self, obj) -> bool:
+        """True for veterinary and medical categories (set by an admin)."""
+        return bool(obj.category_id and obj.category.requires_health_details)
 
     def validate_duration(self, value):
         if value <= 0:
@@ -266,6 +272,10 @@ class PublicServiceSerializer(RatingSummaryMixin, serializers.ModelSerializer):
         source="business.city_district",
         read_only=True,
     )
+    requires_health_details = serializers.BooleanField(
+        source="category.requires_health_details",
+        read_only=True,
+    )
     image = serializers.SerializerMethodField()
 
     class Meta:
@@ -279,6 +289,7 @@ class PublicServiceSerializer(RatingSummaryMixin, serializers.ModelSerializer):
             "duration",
             "availability_status",
             "category_name",
+            "requires_health_details",
             "business_name",
             "city_district",
             "image",
