@@ -3,10 +3,10 @@ from datetime import datetime, timedelta
 from django.test import TestCase
 
 from accounts.models import User
-from businesses.models import Business
 from bookings.availability import booking_tz, slot_problems
 from bookings.models import Booking
-from bookings.tests.helpers import at, add_slot, future_date, make_service
+from bookings.tests.helpers import add_slot, at, future_date, make_service
+from businesses.models import Business
 from cart.tests.helpers import make_business, make_user
 from services.models import Service
 

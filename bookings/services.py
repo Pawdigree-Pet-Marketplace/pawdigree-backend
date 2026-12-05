@@ -7,10 +7,11 @@ from django.utils import timezone
 from rest_framework.exceptions import APIException, NotFound, ValidationError
 
 from audit.services import record as record_audit
+from notification.services import after_commit
+from services.models import Service
+
 from .availability import booking_tz, free_start_times, slot_problems
 from .models import ACTIVE_STATUSES, Booking
-from services.models import Service
-from notification.services import after_commit
 from .notifications import (
     notify_booking_admin_cancelled,
     notify_booking_cancelled,

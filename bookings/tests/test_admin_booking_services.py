@@ -321,18 +321,20 @@ class AdminBookingServiceTests(AdminBookingServiceTestData, TestCase):
     def test_audit_failure_rolls_back_booking_update(self):
         booking = self.make_booking()
 
-        with patch.object(
-            booking_services,
-            "record_audit",
-            side_effect=IntegrityError("audit storage unavailable"),
-            create=True,
+        with (
+            patch.object(
+                booking_services,
+                "record_audit",
+                side_effect=IntegrityError("audit storage unavailable"),
+                create=True,
+            ),
+            self.assertRaises(IntegrityError),
         ):
-            with self.assertRaises(IntegrityError):
-                admin_change_booking_status(
-                    administrator=self.admin,
-                    booking=booking,
-                    new_status=Booking.Status.ACCEPTED,
-                )
+            admin_change_booking_status(
+                administrator=self.admin,
+                booking=booking,
+                new_status=Booking.Status.ACCEPTED,
+            )
 
         booking.refresh_from_db()
         self.assertEqual(booking.status, Booking.Status.PENDING)
@@ -448,14 +450,16 @@ class AdminBookingServiceTests(AdminBookingServiceTestData, TestCase):
         with patch.object(
             booking_services, "notify_booking_admin_cancelled"
         ) as notify:
-            with self.captureOnCommitCallbacks(execute=True) as callbacks:
-                with self.assertRaises(ValidationError):
-                    admin_change_booking_status(
-                        administrator=self.admin,
-                        booking=booking,
-                        new_status=Booking.Status.CANCELLED,
-                        reason="Not permitted.",
-                    )
+            with (
+                self.captureOnCommitCallbacks(execute=True) as callbacks,
+                self.assertRaises(ValidationError),
+            ):
+                admin_change_booking_status(
+                    administrator=self.admin,
+                    booking=booking,
+                    new_status=Booking.Status.CANCELLED,
+                    reason="Not permitted.",
+                )
 
             self.assertEqual(callbacks, [])
             notify.assert_not_called()
@@ -503,14 +507,16 @@ class AdminBookingServiceTransactionTests(
         with patch.object(
             booking_services, "notify_booking_status_changed"
         ) as notify:
-            with self.assertRaisesRegex(RuntimeError, "force rollback"):
-                with transaction.atomic():
-                    admin_change_booking_status(
-                        administrator=self.admin,
-                        booking=booking,
-                        new_status=Booking.Status.ACCEPTED,
-                    )
-                    raise RuntimeError("force rollback")
+            with (
+                self.assertRaisesRegex(RuntimeError, "force rollback"),
+                transaction.atomic(),
+            ):
+                admin_change_booking_status(
+                    administrator=self.admin,
+                    booking=booking,
+                    new_status=Booking.Status.ACCEPTED,
+                )
+                raise RuntimeError("force rollback")
 
             notify.assert_not_called()
 
@@ -528,15 +534,17 @@ class AdminBookingServiceTransactionTests(
         with patch.object(
             booking_services, "notify_booking_admin_cancelled"
         ) as notify:
-            with self.assertRaisesRegex(RuntimeError, "force rollback"):
-                with transaction.atomic():
-                    admin_change_booking_status(
-                        administrator=self.admin,
-                        booking=booking,
-                        new_status=Booking.Status.CANCELLED,
-                        reason="Support decision.",
-                    )
-                    raise RuntimeError("force rollback")
+            with (
+                self.assertRaisesRegex(RuntimeError, "force rollback"),
+                transaction.atomic(),
+            ):
+                admin_change_booking_status(
+                    administrator=self.admin,
+                    booking=booking,
+                    new_status=Booking.Status.CANCELLED,
+                    reason="Support decision.",
+                )
+                raise RuntimeError("force rollback")
 
             notify.assert_not_called()
 

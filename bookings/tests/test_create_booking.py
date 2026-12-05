@@ -7,10 +7,10 @@ from rest_framework import status
 from rest_framework.test import APIClient
 
 from accounts.models import User
-from businesses.models import Business
 from bookings.availability import booking_tz
 from bookings.models import Booking
 from bookings.tests.helpers import add_slot, at, future_date, make_service
+from businesses.models import Business
 from cart.tests.helpers import make_business, make_user
 from services.models import Service
 
