@@ -26,14 +26,18 @@ def create_booking(customer, service, start_at, notes="", pet=None):
     """Book one free start time of a service for a customer."""
     day = start_at.astimezone(booking_tz()).date()
 
-    # The same list the booking form shows, so the two can't disagree.
-    if start_at not in free_start_times(service, day):
-        raise ValidationError(
-            {"start_at": "This time is not available for this service."}
-        )
-
     try:
         with transaction.atomic():
+            # The same service lock as bulk booking, so a single booking and
+            # a bulk booking can't take overlapping times together.
+            Service.objects.select_for_update().get(pk=service.pk)
+
+            # The same list the booking form shows, so the two can't disagree.
+            if start_at not in free_start_times(service, day):
+                raise ValidationError(
+                    {"start_at": "This time is not available for this service."}
+                )
+
             booking = Booking.objects.create(
                 customer=customer, service=service, start_at=start_at,
                 end_at=start_at + timedelta(minutes=service.duration), notes=notes,
@@ -242,8 +246,12 @@ def reschedule_booking(customer, booking_id, new_start_at):
         if new_start_at == booking.start_at:
             raise ValidationError({"start_at": "Choose a different time."})
 
+        Service.objects.select_for_update().get(pk=booking.service_id)
+
         day = new_start_at.astimezone(booking_tz()).date()
-        if new_start_at not in free_start_times(booking.service, day):
+        if new_start_at not in free_start_times(
+            booking.service, day, exclude_booking_id=booking.pk
+        ):
             raise ValidationError(
                 {"start_at": "This time is not available for this service."}
             )

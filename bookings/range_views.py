@@ -14,10 +14,27 @@ from .availability import booking_tz, range_availability
 MAX_RANGE_DAYS = 62
 
 
+class WindowSerializer(serializers.Serializer):
+    start_at = serializers.CharField()
+    end_at = serializers.CharField()
+
+
+def iso_windows(windows, tz):
+    return [
+        {
+            "start_at": start.astimezone(tz).isoformat(),
+            "end_at": end.astimezone(tz).isoformat(),
+        }
+        for start, end in windows
+    ]
+
+
 class RangeDaySerializer(serializers.Serializer):
     date = serializers.DateField()
     times = serializers.ListField(child=serializers.CharField())
     pending_times = serializers.ListField(child=serializers.CharField())
+    free_windows = WindowSerializer(many=True)
+    pending_windows = WindowSerializer(many=True)
 
 
 class RangeAvailabilitySerializer(serializers.Serializer):
@@ -60,7 +77,10 @@ def parse_range(params):
         "dates, at most 62 days), including dates with no free times. 'times' can be "
         "booked now; 'pending_times' are held by a pending booking. Accepted bookings "
         "appear in neither list. A 'from' in the past starts from today. A service "
-        "marked unavailable has empty lists for every date."
+        "marked unavailable has empty lists for every date. 'free_windows' are the open "
+        "hours minus pending and accepted bookings, each at least the service duration "
+        "long; any start on a whole minute inside one with the session fitting can be "
+        "booked. 'pending_windows' are the time held by pending bookings."
     ),
     parameters=[
         OpenApiParameter("from", str, required=True, description="First date, YYYY-MM-DD."),
@@ -97,6 +117,8 @@ class ServiceRangeAvailabilityView(generics.GenericAPIView):
                     "pending_times": [
                         t.astimezone(tz).isoformat() for t in day["pending_times"]
                     ],
+                    "free_windows": iso_windows(day["free_windows"], tz),
+                    "pending_windows": iso_windows(day["pending_windows"], tz),
                 }
                 for day in days
             ],

@@ -54,13 +54,22 @@ class SlotProblemsTests(TestCase):
             {start: "in_the_past"},
         )
 
-    def test_outside_hours_and_off_the_grid(self):
+    def test_outside_hours(self):
         after_hours = at(self.day, 13)
-        off_grid = at(self.day, 9, 30)
+        crosses_window_end = at(self.day, 11, 30)
         self.assertEqual(
-            slot_problems(self.service, self.customer, [after_hours, off_grid]),
-            {after_hours: "outside_availability", off_grid: "outside_availability"},
+            slot_problems(
+                self.service, self.customer, [after_hours, crosses_window_end]
+            ),
+            {
+                after_hours: "outside_availability",
+                crosses_window_end: "outside_availability",
+            },
         )
+
+    def test_off_the_grid_start_inside_the_window_is_fine(self):
+        start = at(self.day, 9, 30)
+        self.assertEqual(slot_problems(self.service, self.customer, [start]), {})
 
     def test_closed_weekday(self):
         tuesday = at(future_date(weekday=1), 9)
