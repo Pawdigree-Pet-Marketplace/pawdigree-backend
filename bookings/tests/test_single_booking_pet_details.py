@@ -41,13 +41,13 @@ class SinglePetDetailsTests(TestCase):
         category.requires_health_details = True
         category.save(update_fields=["requires_health_details"])
 
-    def test_request_without_pet_fields_is_still_accepted(self):
+    def test_request_without_pet_fields_is_refused(self):
         response = self.post()
 
-        self.assertEqual(response.status_code, 201)
-        booking = self.saved(response)
-        self.assertEqual(booking.pet_type, "")
-        self.assertIsNone(booking.pet_age_months)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("pet_type", response.json())
+        self.assertIn("pet_age_months", response.json())
+        self.assertEqual(Booking.objects.count(), 0)
 
     def test_pet_fields_are_saved_on_the_booking(self):
         response = self.post(
@@ -98,8 +98,12 @@ class SinglePetDetailsTests(TestCase):
         self.assertEqual(response.status_code, 201)
         self.assertEqual(self.saved(response).symptoms, "")
 
-    def test_health_service_without_any_pet_field_is_accepted_for_now(self):
-        # Transition mode: the booking page doesn't send pet details yet.
+    def test_health_service_without_any_pet_field_is_refused(self):
         self.make_vet_service()
 
-        self.assertEqual(self.post().status_code, 201)
+        response = self.post()
+
+        self.assertEqual(response.status_code, 400)
+        for field in ("pet_type", "pet_age_months", "symptoms"):
+            self.assertIn(field, response.json())
+        self.assertEqual(Booking.objects.count(), 0)
