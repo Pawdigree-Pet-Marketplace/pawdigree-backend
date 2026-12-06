@@ -36,6 +36,8 @@ class CreateBookingTests(TestCase):
         return {
             "service": self.service.pk,
             "start_at": at(self.day, hour, minute).isoformat(),
+            "pet_type": "dog",
+            "pet_age_months": 24,
             **extra,
         }
 
