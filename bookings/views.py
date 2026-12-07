@@ -1,10 +1,13 @@
+import uuid
+
 from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
 from rest_framework import generics, status
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
+from businesses.models import Business
 from common.permissions import IsCustomer, IsVendor
 from services.views import public_services
 
@@ -37,6 +40,18 @@ from .services import (
         "customer identification and booking details. No other vendor's "
         "bookings are returned."
     ),
+    parameters=[
+        OpenApiParameter(
+            "business",
+            str,
+            description="Only bookings for this business (uuid). Must be yours.",
+        ),
+        OpenApiParameter(
+            "status",
+            str,
+            description="pending, accepted, declined, completed or cancelled.",
+        ),
+    ],
     responses={
         200: VendorBookingSerializer(many=True),
         401: OpenApiResponse(description="Authentication is required."),
@@ -55,11 +70,38 @@ class VendorBookingListView(generics.ListAPIView):
         if getattr(self, "swagger_fake_view", False):
             return Booking.objects.none()
 
-        return (
+        queryset = (
             Booking.objects.filter(service__business__vendor=self.request.user)
             .select_related("customer", "service", "service__business")
             .order_by("-created_at", "-booking_id")
         )
+
+        business_id = self.business_id()
+        if business_id:
+            queryset = queryset.filter(service__business_id=business_id)
+        status_value = self.status_value()
+        if status_value:
+            queryset = queryset.filter(status=status_value)
+        return queryset
+
+    def business_id(self):
+        raw = self.request.query_params.get("business")
+        if not raw:
+            return None
+        try:
+            business_id = uuid.UUID(raw)
+        except ValueError:
+            raise ValidationError({"business": "Not a valid business id."})
+        owned = Business.objects.filter(pk=business_id, vendor=self.request.user)
+        if not owned.exists():
+            raise NotFound("Business not found.")
+        return business_id
+
+    def status_value(self):
+        value = self.request.query_params.get("status")
+        if value and value not in Booking.Status.values:
+            raise ValidationError({"status": "Not a valid status."})
+        return value or None
 
 
 @extend_schema(
