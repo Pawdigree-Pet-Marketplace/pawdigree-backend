@@ -10,7 +10,7 @@ from rest_framework.views import APIView
 from common.permissions import IsAdmin, IsCustomer, IsVendor
 
 from .gateways import GatewayError, GatewayEvent, get_gateway
-from .methods import POWERED_BY, list_methods
+from .methods import PAYMENT_METHODS, POWERED_BY, list_methods
 from .models import Payment
 from .serializers import (
     AdminPaymentFilterSerializer,
@@ -150,6 +150,8 @@ class SandboxPaymentSimulationView(APIView):
                 "reference": payment.gateway_reference,
                 "status": serializer.validated_data["result"],
                 "simulated": True,
+                "confirmation_code": f"SIM-{payment.gateway_reference}",
+                "payment_method": PAYMENT_METHODS.get(payment.method, payment.method),
             },
             failure_reason="" if succeeded else "Simulated sandbox failure.",
         )
