@@ -8,7 +8,8 @@ import uuid
 from decimal import Decimal
 
 from django.conf import settings
-from django.db.models import Exists, OuterRef, Q, Sum
+from django.db.models import Count, DecimalField, Exists, OuterRef, Q, Sum
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
@@ -17,6 +18,7 @@ from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from adoptions.models import AdoptionApplication
 from bookings.models import Booking
 from businesses.models import Business
 from common.pagination import VendorTransactionPagination
@@ -24,6 +26,7 @@ from common.permissions import IsVendor
 from orders.models import Order, OrderItem, VendorOrder
 from payments.models import PaymentRefund
 from pets.models import Pet
+from services.models import Service
 
 from .serializers import (
     BookingTransactionSerializer,
@@ -227,7 +230,11 @@ class VendorBookingTransactionListView(VendorTransactionListView):
         "separately and are not subtracted again. Confirmed payment-level "
         "refunds are informational and are never deducted from revenue_net. "
         "Their amounts are shown only when the full checkout is within the "
-        "vendor's scope; mixed-vendor checkouts are represented by count only."
+        "vendor's scope; mixed-vendor checkouts are represented by count only. "
+        "The services, bookings and adoptions blocks are separate from sales: "
+        "services counts active services; bookings.revenue is the value of "
+        "completed bookings (stored price, else the service price), not money "
+        "received; adoptions counts applications on this vendor's pets."
     ),
     parameters=[BUSINESS_PARAM],
 )
@@ -326,12 +333,72 @@ class VendorDashboardStatsView(APIView):
         if business_id:
             bookings = bookings.filter(service__business_id=business_id)
 
+        services_scope = Service.objects.filter(
+            business__vendor=request.user, is_active=True
+        )
+        all_bookings = Booking.objects.filter(
+            service__business__vendor=request.user
+        )
+        adoption_applications = AdoptionApplication.objects.filter(
+            pet__business__vendor=request.user
+        )
+        if business_id:
+            services_scope = services_scope.filter(business_id=business_id)
+            all_bookings = all_bookings.filter(service__business_id=business_id)
+            adoption_applications = adoption_applications.filter(
+                pet__business_id=business_id
+            )
+
+        # A booking made on its own has no stored price, so fall back to the
+        # service's current price for those rows.
+        booking_price = Coalesce(
+            "price",
+            "service__price",
+            output_field=DecimalField(max_digits=12, decimal_places=2),
+        )
+        booking_stats = all_bookings.aggregate(
+            total=Count("pk"),
+            pending=Count("pk", filter=Q(status=Booking.Status.PENDING)),
+            completed=Count("pk", filter=Q(status=Booking.Status.COMPLETED)),
+            revenue=Sum(
+                booking_price, filter=Q(status=Booking.Status.COMPLETED)
+            ),
+        )
+        adoption_stats = adoption_applications.aggregate(
+            total=Count("pk"),
+            pending=Count(
+                "pk", filter=Q(status=AdoptionApplication.Status.PENDING)
+            ),
+            info_requested=Count(
+                "pk", filter=Q(status=AdoptionApplication.Status.INFO_REQUESTED)
+            ),
+            approved=Count(
+                "pk", filter=Q(status=AdoptionApplication.Status.APPROVED)
+            ),
+        )
+        booking_revenue = (booking_stats["revenue"] or Decimal("0.00")).quantize(
+            Decimal("0.01")
+        )
+
         return Response({
             "currency": settings.PAYMENT_CURRENCY,
             "total_sales": str(total_sales),
             "orders": vendor_orders.values("order_id").distinct().count(),
             "revenue_net": str(revenue_net),
             "pending_bookings": bookings.count(),
+            "services": {"total": services_scope.count()},
+            "bookings": {
+                "total": booking_stats["total"],
+                "pending": booking_stats["pending"],
+                "completed": booking_stats["completed"],
+                "revenue": str(booking_revenue),
+            },
+            "adoptions": {
+                "total": adoption_stats["total"],
+                "pending": adoption_stats["pending"],
+                "info_requested": adoption_stats["info_requested"],
+                "approved": adoption_stats["approved"],
+            },
             "breakdown": {
                 "merchandise_sales": str(merchandise_sales.quantize(Decimal("0.01"))),
                 "pet_sales": str(pet_sales.quantize(Decimal("0.01"))),
