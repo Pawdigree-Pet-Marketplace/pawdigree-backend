@@ -1,0 +1,21 @@
+{% autoescape off %}Welcome aboard{% if user.first_name %}, {{ user.first_name }}{% endif %}!
+
+{{ intro }}
+
+Explore Pawdigree: {{ frontend_url }}
+
+A little heads-up!
+
+Make sure you verify your email address to get the most out of your Pawdigree account.
+
+Need a hand? Our team is happy to help.
+
+Didn't create a Pawdigree account?
+
+If you didn't sign up for Pawdigree, you can safely ignore this email. No action is needed on your part.
+
+Warm regards,
+The Pawdigree Team
+
+© Pawdigree. All rights reserved.
+{% endautoescape %}
