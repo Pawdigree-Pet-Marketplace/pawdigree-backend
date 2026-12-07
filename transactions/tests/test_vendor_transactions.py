@@ -7,6 +7,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from accounts.models import User
+from adoptions.models import AdoptionApplication
 from bookings.models import Booking
 from bookings.tests.helpers import make_service
 from cart.models import Cart, CartItem
@@ -593,3 +594,154 @@ class VendorDashboardStatsTests(TransactionTestCase):
             other_vendor["unallocated_payment_refunds"],
             {"amounts_by_currency": {}, "count_only": 1},
         )
+
+
+class DashboardZeroMetricsTests(TransactionTestCase):
+    def test_no_activity_returns_real_zeros(self):
+        data = self.get(DASHBOARD_URL).json()
+
+        self.assertEqual(data["services"], {"total": 0})
+        self.assertEqual(
+            data["bookings"],
+            {"total": 0, "pending": 0, "completed": 0, "revenue": "0.00"},
+        )
+        self.assertEqual(
+            data["adoptions"],
+            {"total": 0, "pending": 0, "info_requested": 0, "approved": 0},
+        )
+        self.assertIsInstance(data["services"]["total"], int)
+        self.assertIsInstance(data["bookings"]["total"], int)
+        self.assertIsInstance(data["adoptions"]["approved"], int)
+
+
+class DashboardBusinessMetricsTests(TransactionTestCase):
+    def setUp(self):
+        super().setUp()
+        self.walks = make_business(self.vendor, name="Walks Co")
+
+        # Services: two active, one inactive (not counted), one foreign.
+        self.service = make_service(self.grooming, name="Grooming")
+        make_service(self.grooming, name="Retired", is_active=False)
+        self.walk_service = make_service(self.walks, name="Walks")
+        self.foreign_service = make_service(self.other_shop, name="Foreign")
+
+        # Grooming: 1 pending, 1 accepted, 1 declined, 2 completed.
+        self.make_booking(self.service, "pending", days=3)
+        self.make_booking(self.service, "accepted", days=4)
+        self.make_booking(self.service, "declined", days=5)
+        stored = self.make_booking(self.service, "completed", days=6)
+        # One completed booking has a stored price; the other has none and
+        # falls back to the service price (30000).
+        Booking.objects.filter(pk=stored.pk).update(price=Decimal("45000.00"))
+        self.make_booking(self.service, "completed", days=7)
+
+        # Walks: 1 completed (no stored price), 1 pending.
+        self.make_booking(self.walk_service, "completed", days=3)
+        self.make_booking(self.walk_service, "pending", days=8)
+
+        # Another vendor's activity must never appear.
+        self.make_booking(self.foreign_service, "completed", days=3)
+        self.make_booking(self.foreign_service, "pending", days=4)
+
+        # Adoptions: four on the pet shop's pet, one on the food shop's pet.
+        self.adoption_pet = make_pet(self.vendor, self.pet_shop, name="Rex")
+        other_pet = make_pet(self.vendor, self.food_shop, name="Milo")
+        foreign_pet = make_pet(self.other_vendor, self.other_shop, name="Foreign")
+        Status = AdoptionApplication.Status
+        self.make_application(self.adoption_pet, Status.PENDING)
+        self.make_application(self.adoption_pet, Status.INFO_REQUESTED)
+        self.make_application(self.adoption_pet, Status.APPROVED)
+        self.make_application(self.adoption_pet, Status.REJECTED)
+        self.make_application(other_pet, Status.PENDING)
+        self.make_application(foreign_pet, Status.PENDING)
+
+    def make_application(self, pet, status):
+        self.application_count = getattr(self, "application_count", 0) + 1
+        applicant = make_user(
+            f"adopter{self.application_count}", User.Role.CUSTOMER
+        )
+        return AdoptionApplication.objects.create(
+            pet=pet,
+            customer=applicant,
+            status=status,
+            home_type="HOUSE",
+            previous_pet_experience="SOME",
+            message="I would love to give this pet a home.",
+        )
+
+    def test_main_dashboard_aggregates_all_own_businesses(self):
+        data = self.get(DASHBOARD_URL).json()
+
+        self.assertEqual(data["services"], {"total": 2})
+        self.assertEqual(
+            data["bookings"],
+            {"total": 7, "pending": 2, "completed": 3, "revenue": "105000.00"},
+        )
+        self.assertEqual(data["pending_bookings"], 2)
+        self.assertEqual(
+            data["adoptions"],
+            {"total": 5, "pending": 2, "info_requested": 1, "approved": 1},
+        )
+
+    def test_business_filter_scopes_service_provider_metrics(self):
+        grooming = self.get(DASHBOARD_URL, business=str(self.grooming.pk)).json()
+        self.assertEqual(grooming["services"], {"total": 1})
+        self.assertEqual(
+            grooming["bookings"],
+            {"total": 5, "pending": 1, "completed": 2, "revenue": "75000.00"},
+        )
+
+        walks = self.get(DASHBOARD_URL, business=str(self.walks.pk)).json()
+        self.assertEqual(walks["services"], {"total": 1})
+        self.assertEqual(
+            walks["bookings"],
+            {"total": 2, "pending": 1, "completed": 1, "revenue": "30000.00"},
+        )
+
+    def test_business_filter_scopes_adoption_metrics(self):
+        pet_shop = self.get(DASHBOARD_URL, business=str(self.pet_shop.pk)).json()
+        self.assertEqual(
+            pet_shop["adoptions"],
+            {"total": 4, "pending": 1, "info_requested": 1, "approved": 1},
+        )
+
+        food_shop = self.get(DASHBOARD_URL, business=str(self.food_shop.pk)).json()
+        self.assertEqual(
+            food_shop["adoptions"],
+            {"total": 1, "pending": 1, "info_requested": 0, "approved": 0},
+        )
+
+    def test_business_without_activity_returns_zeros(self):
+        data = self.get(DASHBOARD_URL, business=str(self.shop.pk)).json()
+
+        self.assertEqual(data["services"], {"total": 0})
+        self.assertEqual(
+            data["bookings"],
+            {"total": 0, "pending": 0, "completed": 0, "revenue": "0.00"},
+        )
+        self.assertEqual(
+            data["adoptions"],
+            {"total": 0, "pending": 0, "info_requested": 0, "approved": 0},
+        )
+
+    def test_other_vendor_sees_only_own_metrics(self):
+        self.client.force_authenticate(self.other_vendor)
+        data = self.get(DASHBOARD_URL).json()
+
+        self.assertEqual(data["services"], {"total": 1})
+        self.assertEqual(
+            data["bookings"],
+            {"total": 2, "pending": 1, "completed": 1, "revenue": "30000.00"},
+        )
+        self.assertEqual(
+            data["adoptions"],
+            {"total": 1, "pending": 1, "info_requested": 0, "approved": 0},
+        )
+
+    def test_existing_sales_fields_are_unchanged_by_services(self):
+        data = self.get(DASHBOARD_URL).json()
+
+        # Bookings never enter merchandise or pet sales figures.
+        self.assertEqual(data["total_sales"], "0.00")
+        self.assertEqual(data["revenue_net"], "0.00")
+        self.assertEqual(data["orders"], 0)
