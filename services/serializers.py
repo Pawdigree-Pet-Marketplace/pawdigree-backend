@@ -257,6 +257,35 @@ class ServiceCreateSerializer(ServiceSerializer):
         return service
 
 
+class AdminServiceCreateSerializer(ServiceCreateSerializer):
+    """An administrator creates a service for any eligible business."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # The parent limits the choice to the caller's own businesses. An
+        # administrator may pick any business; validate_business decides
+        # whether it is eligible.
+        self.fields["business"].queryset = Business.objects.all()
+
+    def validate_business(self, business):
+        if (
+            not business.is_active
+            or business.verification_status
+            != Business.VerificationStatus.APPROVED
+        ):
+            raise serializers.ValidationError(
+                "This business must be active and approved before it can "
+                "have services."
+            )
+
+        if business.business_type != Business.BusinessType.SERVICE_PROVIDER:
+            raise serializers.ValidationError(
+                "Only Pet Services businesses can have services."
+            )
+
+        return business
+
+
 class ServiceRejectSerializer(serializers.Serializer):
     """The reason an administrator gives when rejecting a service."""
 

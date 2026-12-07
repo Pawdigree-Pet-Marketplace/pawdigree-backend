@@ -21,8 +21,13 @@ from reviews.services import with_ratings
 
 from .filters import filter_public_services
 from .models import AvailabilitySlot, Service
-from .notifications import notify_listing_approved, notify_listing_rejected
+from .notifications import (
+    notify_listing_approved,
+    notify_listing_rejected,
+    notify_service_added_by_admin,
+)
 from .serializers import (
+    AdminServiceCreateSerializer,
     AvailabilitySlotSerializer,
     PublicServiceSerializer,
     ServiceCalendarSerializer,
@@ -425,6 +430,41 @@ class AdminServiceListView(generics.ListAPIView):
             .prefetch_related("availability_slots")
             .order_by("-created_at", "-service_id")
         )
+
+
+@extend_schema(
+    tags=["services"],
+    summary="Create a service for a business (administrators)",
+    description=(
+        "An ADMIN or SYSTEM_ADMIN adds a service to any active, approved "
+        "Pet Services business by sending its id in business. The service "
+        "is approved immediately, so it skips review, and the vendor is "
+        "notified. Availability windows, price, duration and category follow "
+        "the same rules as when a vendor creates a service."
+    ),
+    responses={201: ServiceSerializer},
+)
+class AdminServiceCreateView(generics.CreateAPIView):
+    serializer_class = AdminServiceCreateSerializer
+    permission_classes = (IsAdmin,)
+
+    @transaction.atomic
+    def perform_create(self, serializer):
+        service = serializer.save(
+            approved=True,
+            reviewed_by=self.request.user,
+            reviewed_at=timezone.now(),
+        )
+
+        record_audit(
+            actor=self.request.user,
+            action="service.admin_created",
+            target=service,
+            details={"business": str(service.business_id)},
+        )
+
+        # Tell the vendor only if the service was actually saved.
+        transaction.on_commit(lambda: notify_service_added_by_admin(service))
 
 
 class AdminServiceReviewBaseView(generics.GenericAPIView):
