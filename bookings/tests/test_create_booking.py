@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+from decimal import Decimal
 
 from django.db import IntegrityError, transaction
 from django.test import TestCase
@@ -141,3 +142,48 @@ class CreateBookingTests(TestCase):
         self.make_booking(self.customer, 10, Booking.Status.CANCELLED)
         self.make_booking(self.other_customer, 10)
         self.assertEqual(Booking.objects.count(), 2)
+
+
+class SingleBookingPriceTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.customer = make_user("pricebooker", User.Role.CUSTOMER)
+        self.vendor = make_user("pricevendor", User.Role.VENDOR)
+        self.business = make_business(self.vendor)
+        self.business.business_type = Business.BusinessType.SERVICE_PROVIDER
+        self.business.save(update_fields=["business_type"])
+
+        self.service = make_service(self.business, duration=60)
+        add_slot(self.service, weekday=0, start_hour=9, end_hour=12)
+        self.day = future_date(weekday=0)
+
+    def book(self, hour):
+        self.client.force_authenticate(self.customer)
+        return self.client.post(
+            reverse("booking-create"),
+            {
+                "service": self.service.pk,
+                "start_at": at(self.day, hour).isoformat(),
+                "pet_type": "dog",
+                "pet_age_months": 24,
+            },
+            format="json",
+        )
+
+    def test_single_booking_stores_the_service_price(self):
+        response = self.book(10)
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        booking = Booking.objects.get()
+        self.assertEqual(booking.price, Decimal("30000.00"))
+
+    def test_stored_price_does_not_follow_later_service_price_changes(self):
+        self.assertEqual(self.book(10).status_code, status.HTTP_201_CREATED)
+        Service.objects.filter(pk=self.service.pk).update(price=Decimal("50000.00"))
+
+        self.assertEqual(self.book(11).status_code, status.HTTP_201_CREATED)
+
+        prices = list(
+            Booking.objects.order_by("start_at").values_list("price", flat=True)
+        )
+        self.assertEqual(prices, [Decimal("30000.00"), Decimal("50000.00")])
