@@ -10,6 +10,7 @@ from accounts.models import User
 from pets.models import Pet
 from notification.services import after_commit
 from .notifications import (notify_application_submitted, notify_application_decided, notify_info_requested, notify_applicant_replied)
+from .emails import send_adoption_application_approved_email
 
 from .models import ACTIVE_STATUSES, AdoptionApplication, AdoptionInfoMessage
 
@@ -121,6 +122,15 @@ def decide_adoption_application(
         )
         
         after_commit(lambda: notify_application_decided(application.pk))
+        if (
+            decision == AdoptionApplication.Status.APPROVED
+            and not is_admin
+            and actor.role == User.Role.VENDOR
+            and actor.pk == application.pet.vendor_id
+        ):
+            after_commit(
+                lambda: send_adoption_application_approved_email(application)
+            )
         return application
     
     
