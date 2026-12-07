@@ -45,24 +45,24 @@ def read_invite_token(token):
 
 def send_admin_invite(user):
     """Email the admin a one-time link to set their password."""
-    portal_url = settings.ADMIN_PORTAL_URL
-    context = {
-        'user': user,
-        'portal_url': portal_url,
-        'invite_url': f'{portal_url}/set-password/?token={make_invite_token(user)}',
-        'logo_url': settings.EMAIL_LOGO_URL,
-    }
-    message = EmailMultiAlternatives(
-        subject='Your Pawdigree admin account',
-        body=render_to_string('accounts/emails/admin_invite.txt', context),
-        from_email=settings.DEFAULT_FROM_EMAIL,
-        to=[user.email],
-    )
-    message.attach_alternative(
-        render_to_string('accounts/emails/admin_invite.html', context),
-        'text/html',
-    )
     try:
+        portal_url = settings.ADMIN_PORTAL_URL
+        context = {
+            'user': user,
+            'portal_url': portal_url,
+            'invite_url': f'{portal_url}/set-password/?token={make_invite_token(user)}',
+            'logo_url': settings.EMAIL_LOGO_URL,
+        }
+        message = EmailMultiAlternatives(
+            subject='Your Pawdigree admin account',
+            body=render_to_string('accounts/emails/admin_invite.txt', context),
+            from_email=settings.DEFAULT_FROM_EMAIL,
+            to=[user.email],
+        )
+        message.attach_alternative(
+            render_to_string('accounts/emails/admin_invite.html', context),
+            'text/html',
+        )
         message.send(fail_silently=False)
     except Exception:
         logging.getLogger(__name__).exception(
