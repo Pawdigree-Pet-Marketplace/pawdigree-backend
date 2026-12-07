@@ -137,3 +137,99 @@ class VendorBookingListTests(TestCase):
             [row["booking_id"] for row in response.data],
             [newer_second.booking_id, newer_first.booking_id, older.booking_id],
         )
+
+
+class VendorBookingFilterTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.vendor = make_user("filter_vendor", User.Role.VENDOR)
+        self.other_vendor = make_user("filter_other_vendor", User.Role.VENDOR)
+        self.customer = make_user("filter_customer", User.Role.CUSTOMER)
+
+        self.grooming = make_business(self.vendor, name="Grooming Co")
+        self.walks = make_business(self.vendor, name="Walks Co")
+        self.foreign = make_business(self.other_vendor, name="Foreign Co")
+        self.grooming_service = make_service(self.grooming, name="Grooming")
+        self.walk_service = make_service(self.walks, name="Walks")
+        self.foreign_service = make_service(self.foreign, name="Foreign")
+
+        self.grooming_pending = self.make_booking(self.grooming_service, "pending")
+        self.grooming_done = self.make_booking(self.grooming_service, "completed")
+        self.walk_pending = self.make_booking(self.walk_service, "pending")
+        self.foreign_pending = self.make_booking(self.foreign_service, "pending")
+
+        self.url = reverse("booking-vendor-list")
+        self.client.force_authenticate(self.vendor)
+
+    def make_booking(self, service, status_value):
+        start_at = timezone.now() + timedelta(days=5)
+        return Booking.objects.create(
+            customer=self.customer,
+            service=service,
+            start_at=start_at,
+            end_at=start_at + timedelta(hours=1),
+            status=status_value,
+        )
+
+    def ids(self, response):
+        return {row["booking_id"] for row in response.data}
+
+    def test_no_filters_returns_all_own_bookings(self):
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            self.ids(response),
+            {
+                self.grooming_pending.pk,
+                self.grooming_done.pk,
+                self.walk_pending.pk,
+            },
+        )
+
+    def test_business_filter_returns_only_that_business(self):
+        response = self.client.get(self.url, {"business": str(self.grooming.pk)})
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            self.ids(response), {self.grooming_pending.pk, self.grooming_done.pk}
+        )
+
+    def test_status_filter_returns_only_that_status(self):
+        response = self.client.get(self.url, {"status": "pending"})
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            self.ids(response), {self.grooming_pending.pk, self.walk_pending.pk}
+        )
+
+    def test_business_and_status_filters_combine(self):
+        response = self.client.get(
+            self.url, {"business": str(self.grooming.pk), "status": "completed"}
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(self.ids(response), {self.grooming_done.pk})
+
+    def test_business_with_no_bookings_returns_empty_list(self):
+        quiet = make_business(self.vendor, name="Quiet Co")
+
+        response = self.client.get(self.url, {"business": str(quiet.pk)})
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(list(response.data), [])
+
+    def test_another_vendors_business_is_not_found(self):
+        response = self.client.get(self.url, {"business": str(self.foreign.pk)})
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_malformed_business_id_is_rejected(self):
+        response = self.client.get(self.url, {"business": "not-a-uuid"})
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_unknown_status_is_rejected(self):
+        response = self.client.get(self.url, {"status": "bogus"})
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
