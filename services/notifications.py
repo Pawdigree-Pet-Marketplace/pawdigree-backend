@@ -58,3 +58,16 @@ def notify_listing_rejected(service):
         ),
         f"Your service '{service.name}' needs changes",
     )
+
+
+def notify_service_added_by_admin(service):
+    _notify(
+        service,
+        Notification.Type.LISTING_APPROVED,
+        (
+            f"An administrator added the service '{service.name}' to your "
+            f"business '{service.business.name}'. It is already approved, so "
+            "no review is needed."
+        ),
+        f"A service was added to your business: '{service.name}'",
+    )
