@@ -51,16 +51,22 @@ if os.getenv('ALLOWED_HOSTS'):
         host.strip() for host in os.getenv('ALLOWED_HOSTS').split(',') if host.strip()
     )
 
+# HTTPS_ENABLED defaults to on whenever DEBUG is off (Render). Set it to False
+# only on a server that is still plain http, or the redirect and secure
+# cookies lock everyone out.
+HTTPS_ENABLED = os.getenv('HTTPS_ENABLED', str(not DEBUG)).lower() in {
+    '1', 'true', 'yes', 'on'
+}
 # Production HTTPS settings. Render terminates HTTPS at its proxy, so Django
 # must trust the forwarded protocol header or the redirect would loop.
-if not DEBUG:
+if HTTPS_ENABLED:
     SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 
-SECURE_SSL_REDIRECT = not DEBUG
-SESSION_COOKIE_SECURE = not DEBUG
-CSRF_COOKIE_SECURE = not DEBUG
+SECURE_SSL_REDIRECT = HTTPS_ENABLED
+SESSION_COOKIE_SECURE = HTTPS_ENABLED
+CSRF_COOKIE_SECURE = HTTPS_ENABLED
 # Keep HSTS short for the first deploy; raise it once HTTPS is confirmed stable.
-SECURE_HSTS_SECONDS = 3600 if not DEBUG else 0
+SECURE_HSTS_SECONDS = 3600 if HTTPS_ENABLED else 0
 
 if "test" in sys.argv:
     SECURE_SSL_REDIRECT = False
@@ -382,3 +388,18 @@ GOOGLE_CLIENT_ID = os.getenv('GOOGLE_CLIENT_ID') or ''
 
 # Phone numbers entered without a + are read as Ugandan
 PHONENUMBER_DEFAULT_REGION = "UG"
+
+# Keep request errors and tracebacks in the service log (journalctl) even when
+# DEBUG is off. Without this, Django's default prints them only in debug mode.
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {"console": {"class": "logging.StreamHandler"}},
+    "loggers": {
+        "django.request": {
+            "handlers": ["console"],
+            "level": "WARNING",
+            "propagate": False,
+        },
+    },
+}
