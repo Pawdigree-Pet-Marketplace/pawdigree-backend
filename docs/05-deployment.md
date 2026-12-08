@@ -46,7 +46,7 @@ The `.env` file lives only on the server and is never committed. Variable names 
 | `PAYMENT_GATEWAY_CLASS` | Which payment gateway is active (sandbox or Pesapal) |
 | `PESAPAL_CONSUMER_KEY`, `PESAPAL_CONSUMER_SECRET`, `PESAPAL_IPN_ID` | Pesapal credentials |
 | `SANDBOX_PAYMENT_PAGE` | Frontend page used by the sandbox gateway |
-| `SYSTEM_ADMIN_PASSWORD` and the system admin email variable | Initial system administrator account |
+| `SYSTEM_ADMIN_EMAIL`, `SYSTEM_ADMIN_PASSWORD` | Read by `python manage.py create_system_admin --noinput` to create the first SYSTEM_ADMIN account (safe to run more than once) |
 
 Optional variables that have defaults in `settings.py`: `PESAPAL_BASE_URL`, `PESAPAL_CALLBACK_URL`, `PESAPAL_CANCEL_URL`, `PAYMENT_AVAILABLE_METHODS`, `REDIS_URL`, `NUM_PROXIES`, and the Cloudinary variables.
 
@@ -101,7 +101,19 @@ tar -xzf ~/backups/media-YYYY-MM-DD.tar.gz -C /var/www/app/pawdigree-backend
 
 Take a manual dump before risky changes such as migrations that remove data.
 
-## 7. Known issues and handover notes
+## 7. HTTPS certificates
+
+One Let's Encrypt certificate (certificate name `dev.pawdigree.org`) covers all three domains. Certbot renews it automatically through `certbot.timer`, which runs twice a day and renews when less than 30 days remain. At the time of writing (8 Dec 2026) it expires on 7 March 2027.
+
+```bash
+sudo certbot certificates               # domains and expiry date
+systemctl list-timers | grep certbot    # confirms the renewal timer is active
+sudo certbot renew --dry-run            # test renewal without changing anything
+```
+
+`HTTPS_ENABLED=True` must be set in `.env`. Nginx sends `X-Forwarded-Proto`, and Django needs this flag to trust it, redirect to HTTPS and mark cookies secure.
+
+## 8. Known issues and handover notes
 
 - The `.env` comment says "local development" and a `PYTHON_VERSION` variable remains from an earlier Render deployment. Both are harmless and can be tidied.
 - `settings.py` still contains Render hostnames (`pawdigree-bckd.onrender.com`).
