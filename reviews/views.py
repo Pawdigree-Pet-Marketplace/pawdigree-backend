@@ -1,3 +1,5 @@
+from drf_spectacular.utils import inline_serializer
+from rest_framework import serializers as rf_serializers
 import uuid
 
 from django.db.models import Q
@@ -186,6 +188,13 @@ class ReviewDetailView(generics.RetrieveUpdateDestroyAPIView):
         OpenApiParameter("id", int, description="The item's id."),
     ],
     description="Lets the frontend decide whether to show the review form.",
+    responses=inline_serializer(
+        name="ReviewEligibilityResponse",
+        fields={
+            "can_review": rf_serializers.BooleanField(),
+            "reason": rf_serializers.CharField(allow_blank=True, allow_null=True),
+        },
+    ),
 )
 class ReviewEligibilityView(APIView):
     permission_classes = (IsAuthenticated,)
@@ -278,9 +287,12 @@ class ReviewReplyListCreateView(generics.ListCreateAPIView):
 
 @extend_schema(tags=["reviews"], summary="Delete a reply (author or admin)")
 class ReviewReplyDeleteView(generics.DestroyAPIView):
+    serializer_class = ReviewReplySerializer
     permission_classes = (IsAuthenticated,)
 
     def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return ReviewReply.objects.none()
         replies = ReviewReply.objects.all()
         if self.request.user.role in ADMIN_ROLES:
             return replies

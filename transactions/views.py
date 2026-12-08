@@ -4,6 +4,8 @@ These only read. Checkout, payment and status changes are untouched; vendors
 keep changing statuses through the existing PATCH endpoints.
 """
 
+from drf_spectacular.types import OpenApiTypes
+from rest_framework import serializers as rf
 import uuid
 from decimal import Decimal
 
@@ -11,7 +13,6 @@ from django.conf import settings
 from django.db.models import Count, DecimalField, Exists, OuterRef, Q, Sum
 from django.db.models.functions import Coalesce
 from django.utils import timezone
-from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import generics
 from rest_framework.exceptions import NotFound, ValidationError
@@ -219,6 +220,63 @@ class VendorBookingTransactionListView(VendorTransactionListView):
         return queryset
 
 
+class VendorDashboardServicesSerializer(rf.Serializer):
+    total = rf.IntegerField(help_text="Active services.")
+
+
+class VendorDashboardBookingsSerializer(rf.Serializer):
+    total = rf.IntegerField()
+    pending = rf.IntegerField()
+    completed = rf.IntegerField()
+    revenue = rf.CharField(help_text="Decimal string. Value of completed bookings.")
+
+
+class VendorDashboardAdoptionsSerializer(rf.Serializer):
+    total = rf.IntegerField()
+    pending = rf.IntegerField()
+    info_requested = rf.IntegerField()
+    approved = rf.IntegerField()
+
+
+class VendorDashboardBreakdownSerializer(rf.Serializer):
+    merchandise_sales = rf.CharField(help_text="Decimal string.")
+    pet_sales = rf.CharField(help_text="Decimal string.")
+    vendor_refunds_confirmed = rf.CharField(help_text="Decimal string.")
+    vendor_refunds_required = rf.CharField(help_text="Decimal string.")
+
+
+class VendorDashboardUnallocatedRefundsSerializer(rf.Serializer):
+    amounts_by_currency = rf.DictField(
+        child=rf.CharField(), help_text="Currency code to decimal string."
+    )
+    count_only = rf.IntegerField(
+        help_text="Refunds on mixed-vendor checkouts, counted but with no amount."
+    )
+
+
+class VendorDashboardRefundLimitationsSerializer(rf.Serializer):
+    cancelled_vendor_orders_excluded = rf.BooleanField()
+    payment_level_refunds_not_allocated_to_vendor_orders = rf.BooleanField()
+    mixed_vendor_payment_refund_amount_withheld = rf.BooleanField()
+    business_scoped_refund_amount_withheld_when_checkout_has_other_businesses = rf.BooleanField()
+    unallocated_payment_refunds_informational_only = rf.BooleanField()
+    unallocated_payment_refunds_not_subtracted_from_revenue_net = rf.BooleanField()
+
+
+class VendorDashboardStatsResponse(rf.Serializer):
+    currency = rf.CharField()
+    total_sales = rf.CharField(help_text="Decimal string.")
+    orders = rf.IntegerField()
+    revenue_net = rf.CharField(help_text="Decimal string.")
+    pending_bookings = rf.IntegerField()
+    services = VendorDashboardServicesSerializer()
+    bookings = VendorDashboardBookingsSerializer()
+    adoptions = VendorDashboardAdoptionsSerializer()
+    breakdown = VendorDashboardBreakdownSerializer()
+    unallocated_payment_refunds = VendorDashboardUnallocatedRefundsSerializer()
+    refund_limitations = VendorDashboardRefundLimitationsSerializer()
+
+
 @extend_schema(
     tags=["vendor-dashboard"],
     summary="Vendor dashboard statistics",
@@ -237,6 +295,7 @@ class VendorBookingTransactionListView(VendorTransactionListView):
         "received; adoptions counts applications on this vendor's pets."
     ),
     parameters=[BUSINESS_PARAM],
+    responses=VendorDashboardStatsResponse,
 )
 class VendorDashboardStatsView(APIView):
     permission_classes = (IsVendor,)
