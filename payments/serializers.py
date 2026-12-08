@@ -41,10 +41,10 @@ class PaymentSerializer(serializers.ModelSerializer):
         )
         read_only_fields = fields
 
-    def get_confirmation_code(self, obj):
+    def get_confirmation_code(self, obj) -> str:
         return obj.gateway_payload.get("confirmation_code", "")
 
-    def get_payment_channel(self, obj):
+    def get_payment_channel(self, obj) -> str:
         return obj.gateway_payload.get("payment_method", "")
 
 

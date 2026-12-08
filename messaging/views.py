@@ -1,3 +1,5 @@
+from drf_spectacular.utils import inline_serializer
+from rest_framework import serializers as rf_serializers
 import uuid
 
 from django.db.models import Count, OuterRef, Q, Subquery
@@ -187,7 +189,19 @@ class ConversationMessageListCreateView(generics.ListCreateAPIView):
         return Response(MessageSerializer(message).data, status=status.HTTP_201_CREATED)
 
 
-@extend_schema(tags=["messaging"])
+@extend_schema(
+    tags=["messaging"],
+    summary="Mark a conversation as read",
+    request=None,
+    responses=inline_serializer(
+        name="ConversationReadResponse",
+        fields={
+            "conversation_id": rf_serializers.CharField(),
+            "marked_read": rf_serializers.IntegerField(),
+            "unread_count": rf_serializers.IntegerField(),
+        },
+    ),
+)
 class ConversationReadView(generics.GenericAPIView):
     permission_classes = (IsCustomer | IsVendor,)
 

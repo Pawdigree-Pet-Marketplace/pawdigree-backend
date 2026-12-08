@@ -237,6 +237,7 @@ class VendorBookingTransactionListView(VendorTransactionListView):
         "received; adoptions counts applications on this vendor's pets."
     ),
     parameters=[BUSINESS_PARAM],
+    responses=OpenApiTypes.OBJECT,
 )
 class VendorDashboardStatsView(APIView):
     permission_classes = (IsVendor,)
