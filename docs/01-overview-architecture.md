@@ -69,7 +69,7 @@ The first SYSTEM_ADMIN is created with `python manage.py create_system_admin` (s
 | `businesses` | Vendor businesses and their approval | `/api/businesses/` | Business, BusinessCategory, BusinessImage, BusinessDecision |
 | `cart` | Shopping cart (including the guest cart) | `/api/cart/` | Cart, CartItem |
 | `categories` | Marketplace categories | `/api/categories/` | Category |
-| `common` | Shared permissions, middleware and the health-check view | - | TimeStampedModel |
+| `common` | Shared permissions, middleware and the health-check view | - | - |
 | `comparisons` | Item comparisons | `/api/comparisons/` | - |
 | `countries` | Country phone codes | `/api/country-codes/` | - |
 | `documents` | Documents uploaded for businesses and their review | `/api/documents/` | BusinessDocument, BusinessDocumentReview |

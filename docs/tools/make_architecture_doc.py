@@ -48,6 +48,11 @@ def model_names(app):
     for f in files:
         for m in re.finditer(r"^class (\w+)\(([^)]*)\):", f.read_text(), re.M):
             if "Model" in m.group(2) and "Choices" not in m.group(2):
+                body = f.read_text()[m.end():]
+                nxt = re.search(r"^class ", body, re.M)
+                body = body[: nxt.start()] if nxt else body
+                if "abstract = True" in body:
+                    continue
                 names.append(m.group(1))
     return names
 
