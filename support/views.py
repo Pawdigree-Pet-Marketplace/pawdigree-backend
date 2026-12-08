@@ -1,4 +1,5 @@
 from django.db.models import Q
+from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import generics, status
 from rest_framework.exceptions import ValidationError
@@ -11,10 +12,12 @@ from accounts.models import User
 from .models import CUSTOMER_CATEGORIES, VENDOR_CATEGORIES, SupportRequest
 from .permissions import IsSupportRequester
 from .serializers import (
+    SupportMessageCreateSerializer,
+    SupportMessageSerializer,
     SupportRequestCreateSerializer,
     SupportRequestSummarySerializer,
 )
-from .services import create_support_request
+from .services import add_support_message, create_support_request
 
 
 class SupportRequestPagination(PageNumberPagination):
@@ -106,3 +109,43 @@ class SupportRequestDetailView(
 
     def get_queryset(self):
         return SupportRequest.objects.filter(requester=self.request.user)
+
+
+@extend_schema(tags=["support"], summary="List or reply to my support request messages")
+class SupportMessageListCreateView(
+    SupportRequesterViewMixin,
+    generics.ListCreateAPIView,
+):
+    serializer_class = SupportMessageSerializer
+    pagination_class = SupportRequestPagination
+
+    def get_parent_request(self):
+        return get_object_or_404(
+            SupportRequest.objects.filter(requester=self.request.user),
+            request_id=self.kwargs["request_id"],
+        )
+
+    def get_queryset(self):
+        support_request = self.get_parent_request()
+        return support_request.messages.select_related("sender").order_by(
+            "created_at", "message_id"
+        )
+
+    def get_serializer_class(self):
+        if self.request.method == "POST":
+            return SupportMessageCreateSerializer
+        return SupportMessageSerializer
+
+    def create(self, request, *args, **kwargs):
+        support_request = self.get_parent_request()
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        message = add_support_message(
+            request_id=support_request.pk,
+            sender=request.user,
+            body=serializer.validated_data["body"],
+        )
+        return Response(
+            SupportMessageSerializer(message).data,
+            status=status.HTTP_201_CREATED,
+        )

@@ -4,7 +4,12 @@ from rest_framework import serializers
 
 from accounts.models import User
 
-from .models import CUSTOMER_CATEGORIES, VENDOR_CATEGORIES, SupportRequest
+from .models import (
+    CUSTOMER_CATEGORIES,
+    VENDOR_CATEGORIES,
+    SupportMessage,
+    SupportRequest,
+)
 
 
 class StrictInputSerializer(serializers.Serializer):
@@ -57,3 +62,25 @@ class SupportRequestSummarySerializer(serializers.ModelSerializer):
             "closed_at",
         )
         read_only_fields = fields
+
+
+class SupportMessageCreateSerializer(StrictInputSerializer):
+    body = serializers.CharField(
+        max_length=2000,
+        trim_whitespace=True,
+        allow_blank=False,
+    )
+
+
+class SupportMessageSerializer(serializers.ModelSerializer):
+    sender_type = serializers.SerializerMethodField()
+
+    class Meta:
+        model = SupportMessage
+        fields = ("message_id", "sender_type", "body", "created_at")
+        read_only_fields = fields
+
+    def get_sender_type(self, obj):
+        if obj.sender.role in (User.Role.ADMIN, User.Role.SYSTEM_ADMIN):
+            return "SUPPORT"
+        return obj.sender.role
