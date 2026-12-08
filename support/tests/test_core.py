@@ -6,7 +6,7 @@ from django.test import TestCase
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from accounts.models import User
-from support.models import SupportRequest
+from support.models import SupportMessage, SupportRequest
 from support.services import (
     add_support_message,
     assign_support_request,
@@ -66,6 +66,50 @@ class SupportModelTests(TestCase):
 
         self.assertFalse(
             SupportRequest.objects.filter(ticket_reference="SUP-DBCHK1").exists()
+        )
+
+    def test_requester_type_is_immutable_after_creation(self):
+        support_request = create_support_request(
+            requester=self.customer,
+            category=SupportRequest.Category.ACCOUNT_PROFILE,
+            subject="Immutable requester snapshot",
+            description="The stored requester type is a snapshot.",
+        )
+        support_request.requester_type = SupportRequest.RequesterType.VENDOR
+
+        with self.assertRaises(DjangoValidationError):
+            support_request.save()
+        with self.assertRaises(DjangoValidationError):
+            SupportRequest.objects.filter(pk=support_request.pk).update(
+                requester_type=SupportRequest.RequesterType.VENDOR
+            )
+        with self.assertRaises(DjangoValidationError):
+            SupportRequest.objects.bulk_update(
+                [support_request], ["requester_type"]
+            )
+
+        support_request.refresh_from_db()
+        self.assertEqual(
+            support_request.requester_type,
+            SupportRequest.RequesterType.CUSTOMER,
+        )
+
+    def test_requester_type_snapshot_survives_later_user_role_change(self):
+        support_request = create_support_request(
+            requester=self.customer,
+            category=SupportRequest.Category.ACCOUNT_PROFILE,
+            subject="Historical requester role",
+            description="This ticket retains its original requester type.",
+        )
+        self.customer.role = User.Role.VENDOR
+        self.customer.save(update_fields=["role"])
+
+        support_request.refresh_from_db()
+        support_request.full_clean()
+
+        self.assertEqual(
+            support_request.requester_type,
+            SupportRequest.RequesterType.CUSTOMER,
         )
 
     def test_ticket_reference_is_unique(self):
@@ -383,3 +427,26 @@ class SupportServiceTests(TestCase):
                 sender=self.customer,
                 body="x" * 2001,
             )
+
+    def test_support_messages_are_append_only(self):
+        support_request = self.make_request()
+        message = add_support_message(
+            request_id=support_request.pk,
+            sender=self.customer,
+            body="Original message.",
+        )
+        message.body = "Edited message."
+
+        with self.assertRaises(DjangoValidationError):
+            message.save()
+        with self.assertRaises(DjangoValidationError):
+            message.delete()
+        with self.assertRaises(DjangoValidationError):
+            SupportMessage.objects.filter(pk=message.pk).update(
+                body="Bulk edited message."
+            )
+        with self.assertRaises(DjangoValidationError):
+            SupportMessage.objects.filter(pk=message.pk).delete()
+
+        message.refresh_from_db()
+        self.assertEqual(message.body, "Original message.")

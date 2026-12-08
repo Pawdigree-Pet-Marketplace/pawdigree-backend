@@ -31,6 +31,7 @@ urlpatterns = [
     path('api/audit-logs/', include('audit.urls')),
     path('api/reports/', include('reports.urls')),
     path('api/reviews/', include('reviews.urls')),
+    path('api/support/', include('support.urls')),
     path('api/vendor/reviews/', include('reviews.vendor_urls')),
     path('api/platform-reports/', include('admin_reports.urls')),
     path('api/comparisons/', include('comparisons.urls')),

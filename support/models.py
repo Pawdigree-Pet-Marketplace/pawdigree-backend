@@ -32,6 +32,22 @@ VENDOR_CATEGORIES = (
 )
 
 
+class SupportRequestQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        if "requester_type" in kwargs:
+            raise ValidationError({
+                "requester_type": "Requester type cannot be changed after creation."
+            })
+        return super().update(**kwargs)
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        if "requester_type" in fields:
+            raise ValidationError({
+                "requester_type": "Requester type cannot be changed after creation."
+            })
+        return super().bulk_update(objs, fields, batch_size=batch_size)
+
+
 class SupportRequest(TimeStampedModel):
     class RequesterType(models.TextChoices):
         CUSTOMER = "CUSTOMER", "Customer"
@@ -95,6 +111,8 @@ class SupportRequest(TimeStampedModel):
     )
     resolved_at = models.DateTimeField(null=True, blank=True)
     closed_at = models.DateTimeField(null=True, blank=True)
+
+    objects = models.Manager.from_queryset(SupportRequestQuerySet)()
 
     class Meta:
         ordering = ("-updated_at", "-created_at")
@@ -169,7 +187,7 @@ class SupportRequest(TimeStampedModel):
             self.RequesterType.CUSTOMER: User.Role.CUSTOMER,
             self.RequesterType.VENDOR: User.Role.VENDOR,
         }.get(self.requester_type)
-        if self.requester_id and expected_role:
+        if self._state.adding and self.requester_id and expected_role:
             if self.requester.role != expected_role:
                 errors["requester_type"] = (
                     "Requester type must match the requester's account role."
@@ -199,8 +217,37 @@ class SupportRequest(TimeStampedModel):
         if errors:
             raise ValidationError(errors)
 
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            stored_requester_type = (
+                type(self).objects.filter(pk=self.pk)
+                .values_list("requester_type", flat=True)
+                .first()
+            )
+            if (
+                stored_requester_type is not None
+                and self.requester_type != stored_requester_type
+            ):
+                raise ValidationError({
+                    "requester_type": (
+                        "Requester type cannot be changed after creation."
+                    )
+                })
+        return super().save(*args, **kwargs)
+
     def __str__(self):
         return self.ticket_reference
+
+
+class AppendOnlySupportMessageQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise ValidationError("Support messages are append-only.")
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise ValidationError("Support messages are append-only.")
+
+    def delete(self):
+        raise ValidationError("Support messages are append-only.")
 
 
 class SupportMessage(models.Model):
@@ -222,6 +269,8 @@ class SupportMessage(models.Model):
     body = models.TextField(max_length=2000)
     created_at = models.DateTimeField(auto_now_add=True)
 
+    objects = models.Manager.from_queryset(AppendOnlySupportMessageQuerySet)()
+
     class Meta:
         ordering = ("created_at", "message_id")
         indexes = (
@@ -233,6 +282,14 @@ class SupportMessage(models.Model):
 
     def __str__(self):
         return f"Message {self.message_id} on {self.support_request_id}"
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError("Support messages are append-only.")
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Support messages are append-only.")
 
 
 def support_attachment_upload_path(instance, filename):
