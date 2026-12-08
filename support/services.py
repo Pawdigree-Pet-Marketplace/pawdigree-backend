@@ -7,13 +7,22 @@ from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
 from accounts.models import User
+from audit.services import record as audit_record
 from common.validators import validate_description_length
+from notification.services import after_commit
 
 from .models import (
     CUSTOMER_CATEGORIES,
     VENDOR_CATEGORIES,
     SupportMessage,
     SupportRequest,
+)
+from .notifications import (
+    notify_admin_message,
+    notify_assignment,
+    notify_new_support_request,
+    notify_requester_message,
+    notify_status_change,
 )
 
 TICKET_REFERENCE_ALPHABET = string.ascii_uppercase + string.digits
@@ -111,6 +120,17 @@ def create_support_request(*, requester, category, subject, description):
             with transaction.atomic():
                 support_request.full_clean(exclude=("ticket_reference",))
                 support_request.save(force_insert=True)
+                audit_record(
+                    actor=requester,
+                    action="support.request.created",
+                    target=support_request,
+                    details={
+                        "ticket_reference": ticket_reference,
+                        "requester_type": requester_type,
+                        "category": category,
+                    },
+                )
+            after_commit(lambda sr=support_request: notify_new_support_request(sr))
             return support_request
         except IntegrityError:
             if SupportRequest.objects.filter(
@@ -133,11 +153,25 @@ def assign_support_request(*, request_id, actor, assigned_to):
 
     with transaction.atomic():
         support_request = _locked_request(request_id)
-        if support_request.assigned_to_id == getattr(assigned_to, "pk", None):
+        previous_assignee_id = support_request.assigned_to_id
+        new_assignee_id = getattr(assigned_to, "pk", None)
+        if previous_assignee_id == new_assignee_id:
             return support_request
         support_request.assigned_to = assigned_to
         support_request.save(update_fields=("assigned_to", "updated_at"))
-        return support_request
+        audit_record(
+            actor=actor,
+            action="support.request.assigned" if assigned_to else "support.request.unassigned",
+            target=support_request,
+            details={
+                "ticket_reference": support_request.ticket_reference,
+                "assigned_to_id": new_assignee_id,
+                "previous_assignee_id": previous_assignee_id,
+            },
+        )
+
+    after_commit(lambda sr=support_request, at=assigned_to: notify_assignment(sr, at))
+    return support_request
 
 
 def change_support_request_status(*, request_id, actor, new_status):
@@ -158,6 +192,7 @@ def change_support_request_status(*, request_id, actor, new_status):
                 )
             })
 
+        previous_status = support_request.status
         now = timezone.now()
         support_request.status = new_status
         update_fields = ["status", "updated_at"]
@@ -168,7 +203,19 @@ def change_support_request_status(*, request_id, actor, new_status):
             support_request.closed_at = now
             update_fields.append("closed_at")
         support_request.save(update_fields=update_fields)
-        return support_request
+        audit_record(
+            actor=actor,
+            action="support.request.status_changed",
+            target=support_request,
+            details={
+                "ticket_reference": support_request.ticket_reference,
+                "previous_status": previous_status,
+                "new_status": new_status,
+            },
+        )
+
+    after_commit(lambda sr=support_request, ns=new_status: notify_status_change(sr, ns))
+    return support_request
 
 
 def add_support_message(*, request_id, sender, body):
@@ -221,4 +268,21 @@ def add_support_message(*, request_id, sender, body):
             support_request.save(
                 update_fields=("status", "resolved_at", "updated_at")
             )
-        return message
+
+        audit_record(
+            actor=sender,
+            action="support.message.added",
+            target=support_request,
+            details={
+                "ticket_reference": support_request.ticket_reference,
+                "sender_role": sender.role,
+                "message_id": str(message.message_id),
+            },
+        )
+
+    if is_admin:
+        after_commit(lambda sr=support_request: notify_admin_message(sr))
+    else:
+        after_commit(lambda sr=support_request: notify_requester_message(sr))
+
+    return message
