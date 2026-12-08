@@ -82,7 +82,7 @@ sudo nginx -t && sudo systemctl reload nginx   # check and reload nginx
 
 Request errors are written to the gunicorn log (`journalctl`) even with `DEBUG` off. Lines such as `Unauthorized: /api/notification/unread-count/` are normal; they mean a client sent an expired or missing token.
 
-## 6. Backups
+## 6. Scheduled jobs and backups
 
 Scheduled with cron (`crontab -l` as `pdg1`), kept for 14 days in `/home/pdg1/backups/`:
 
@@ -101,6 +101,18 @@ tar -xzf ~/backups/media-YYYY-MM-DD.tar.gz -C /var/www/app/pawdigree-backend
 
 Take a manual dump before risky changes such as migrations that remove data.
 
+### Order expiry
+
+Unpaid orders expire automatically. The systemd timer `pawdigree-expire-orders.timer` runs `pawdigree-expire-orders.service` every minute, and that service runs the Django command `python manage.py expire_overdue_orders`. This replaced an earlier cron job, which is why `~/expire_orders.log` is no longer written.
+
+```bash
+systemctl list-timers | grep pawdigree                     # last and next run
+journalctl -u pawdigree-expire-orders -n 20 --no-pager     # recent output
+sudo systemctl restart pawdigree-expire-orders.timer       # restart the schedule
+```
+
+If this timer stops, unpaid orders stay open and stock stays reserved, so check it after a server reboot or a failed deploy.
+
 ## 7. HTTPS certificates
 
 One Let's Encrypt certificate (certificate name `dev.pawdigree.org`) covers all three domains. Certbot renews it automatically through `certbot.timer`, which runs twice a day and renews when less than 30 days remain. At the time of writing (8 Dec 2026) it expires on 7 March 2027.
@@ -111,7 +123,7 @@ systemctl list-timers | grep certbot    # confirms the renewal timer is active
 sudo certbot renew --dry-run            # test renewal without changing anything
 ```
 
-`HTTPS_ENABLED=True` must be set in `.env`. Nginx sends `X-Forwarded-Proto`, and Django needs this flag to trust it, redirect to HTTPS and mark cookies secure.
+`HTTPS_ENABLED=True` must be set in `.env` (it was switched on 8 Dec 2026, after the sites moved to HTTPS). Nginx sends `X-Forwarded-Proto`, and Django needs this flag to trust it, redirect to HTTPS and mark cookies secure.
 
 ## 8. Known issues and handover notes
 
