@@ -84,3 +84,46 @@ class SupportMessageSerializer(serializers.ModelSerializer):
         if obj.sender.role in (User.Role.ADMIN, User.Role.SYSTEM_ADMIN):
             return "SUPPORT"
         return obj.sender.role
+
+
+class SupportUserSummarySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = User
+        fields = ("id", "username", "first_name", "last_name", "email")
+        read_only_fields = fields
+
+
+class AdminSupportRequestSerializer(serializers.ModelSerializer):
+    requester = SupportUserSummarySerializer(read_only=True)
+    assigned_to = SupportUserSummarySerializer(read_only=True)
+
+    class Meta:
+        model = SupportRequest
+        fields = (
+            "request_id",
+            "ticket_reference",
+            "requester",
+            "requester_type",
+            "category",
+            "subject",
+            "description",
+            "status",
+            "assigned_to",
+            "created_at",
+            "updated_at",
+            "resolved_at",
+            "closed_at",
+        )
+        read_only_fields = fields
+
+
+class SupportAssignmentSerializer(StrictInputSerializer):
+    assigned_to = serializers.PrimaryKeyRelatedField(
+        queryset=User.objects.all(),
+        allow_null=True,
+        required=True,
+    )
+
+
+class SupportStatusUpdateSerializer(StrictInputSerializer):
+    status = serializers.ChoiceField(choices=SupportRequest.Status.choices)
