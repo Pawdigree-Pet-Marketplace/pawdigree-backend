@@ -36,6 +36,11 @@ class Notification(models.Model):
         # General customer/vendor messaging
         CONVERSATION_NEW = "CONVERSATION_NEW", "New conversation"
         CONVERSATION_MESSAGE = "CONVERSATION_MESSAGE", "New conversation message"
+        # Support
+        SUPPORT_REQUEST_NEW = "SUPPORT_REQUEST_NEW", "New support request"
+        SUPPORT_MESSAGE = "SUPPORT_MESSAGE", "Support message"
+        SUPPORT_ASSIGNED = "SUPPORT_ASSIGNED", "Support request assigned"
+        SUPPORT_STATUS = "SUPPORT_STATUS", "Support request status updated"
 
     notification_id = models.AutoField(primary_key=True)
     user = models.ForeignKey(
