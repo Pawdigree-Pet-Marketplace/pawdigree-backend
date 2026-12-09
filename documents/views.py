@@ -3,7 +3,7 @@ from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import extend_schema, OpenApiParameter
 from rest_framework import generics, serializers, status
 from rest_framework.exceptions import NotFound
 from rest_framework.parsers import FormParser, MultiPartParser
@@ -21,6 +21,7 @@ from .serializers import (
     BusinessDocumentResubmissionSerializer,
     BusinessDocumentReviewInputSerializer,
     BusinessDocumentUploadSerializer,
+    clean_filename,
 )
 
 
@@ -38,7 +39,10 @@ class BusinessDocumentUploadView(generics.CreateAPIView):
     parser_classes = (MultiPartParser, FormParser)
 
     def perform_create(self, serializer):
-        serializer.save(uploaded_by=self.request.user)
+        serializer.save(
+            uploaded_by=self.request.user,
+            original_filename=clean_filename(serializer.validated_data["file"].name),
+        )
 
 
 @extend_schema(
@@ -72,18 +76,35 @@ class BusinessDocumentListView(generics.ListAPIView):
 
 @extend_schema(
     tags=["documents"],
-    summary="Open a business verification document",
-    description="Only administrators can open uploaded documents.",
+    summary="Open or download a business verification document",
+    description=(
+        "Administrators can open any document. A vendor can open the documents "
+        "of their own businesses. Anyone else gets 404. By default the file is "
+        "sent as a download; use ?disposition=inline to show it in the browser "
+        "(PDF, PNG and JPEG only). The request needs the Authorization header, "
+        "so fetch it as a blob rather than pointing an <img> or <iframe> at it."
+    ),
+    parameters=[
+        OpenApiParameter(
+            "disposition",
+            str,
+            enum=["attachment", "inline"],
+            description="attachment (default) downloads; inline previews.",
+        ),
+    ],
     responses={200: {"type": "string", "format": "binary"}},
 )
 class BusinessDocumentDownloadView(APIView):
-    permission_classes = (IsAuthenticated, IsAdmin)
+    permission_classes = (IsAuthenticated,)
 
     def get(self, request, document_id):
-        document = get_object_or_404(
-            BusinessDocument.objects.select_related("business"),
-            document_id=document_id,
-        )
+        documents = BusinessDocument.objects.select_related("business")
+
+        # Admins see every document. Everyone else is limited to their own businesses, so another user's document looks like it doesn't exist.
+        if not IsAdmin().has_permission(request, self):
+            documents = documents.filter(business__vendor=request.user)
+
+        document = get_object_or_404(documents, document_id=document_id)
 
         try:
             file = document.file.open("rb")
@@ -95,11 +116,16 @@ class BusinessDocumentDownloadView(APIView):
                 "Please ask the vendor to upload it again."
             )
 
-        return FileResponse(
+        inline = request.query_params.get("disposition") == "inline"
+        response = FileResponse(
             file,
-            as_attachment=True,
-            filename=f"business-document-{document.document_id}",
+            as_attachment=not inline,
+            filename=document.display_filename,
+            content_type=document.content_type,
         )
+        response["X-Content-Type-Options"] = "nosniff"
+        response["Cache-Control"] = "private, no-store"
+        return response
 
 
 @extend_schema(
@@ -207,6 +233,7 @@ class BusinessDocumentResubmissionView(APIView):
             uploaded_by=request.user,
             document_type=previous_document.document_type,
             file=serializer.validated_data["file"],
+            original_filename=clean_filename(serializer.validated_data["file"].name),
             version=previous_document.version + 1,
             previous_version=previous_document,
             review_status=BusinessDocument.ReviewStatus.PENDING,
