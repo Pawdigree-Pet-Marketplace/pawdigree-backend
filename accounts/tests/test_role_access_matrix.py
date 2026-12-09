@@ -182,7 +182,7 @@ DOCUMENT_ROWS = [
     # (role, upload status, download status)
     ("anonymous", 401, 401),
     ("customer", 403, 403),
-    ("vendor", 400, 403),
+    ("vendor", 400, 404),
     ("admin", 403, 404),
     ("system_admin", 403, 404),
 ]
