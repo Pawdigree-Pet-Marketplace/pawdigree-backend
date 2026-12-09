@@ -1,13 +1,23 @@
 from django.urls import URLPattern, URLResolver, get_resolver
 
 from common.permissions import IsAdmin, IsSystemAdminRoleOnly
+from support.permissions import IsSupportAdmin
 
 ADMIN_PREFIX = "api/admin/"
+SUPPORT_ADMIN_PREFIX = "api/admin/support/"
 REPORTS_PREFIX = "api/platform-reports/"
 
 BOOKING_ADMIN_ROUTES = {
     "api/admin/bookings/",
     "api/admin/bookings/<int:booking_id>/status/",
+}
+
+SUPPORT_ADMIN_ROUTES = {
+    "api/admin/support/requests/",
+    "api/admin/support/requests/<uuid:request_id>/",
+    "api/admin/support/requests/<uuid:request_id>/assignment/",
+    "api/admin/support/requests/<uuid:request_id>/status/",
+    "api/admin/support/requests/<uuid:request_id>/messages/",
 }
 
 LIVE_REPORT_ROUTES = {
@@ -44,7 +54,9 @@ def test_account_management_routes_require_system_admin_role():
     routes = [
         (route, callback)
         for route, callback in all_routes.items()
-        if route.startswith(ADMIN_PREFIX) and route not in BOOKING_ADMIN_ROUTES
+        if route.startswith(ADMIN_PREFIX)
+        and route not in BOOKING_ADMIN_ROUTES
+        and not route.startswith(SUPPORT_ADMIN_PREFIX)
     ]
 
     assert len(routes) >= 4, (
@@ -55,6 +67,24 @@ def test_account_management_routes_require_system_admin_role():
         view_class = getattr(callback, "cls", None)
         assert view_class is not None, f"{route} is not a class-based view"
         assert IsSystemAdminRoleOnly in view_class.permission_classes, route
+
+
+def test_support_admin_routes_require_support_admin_permission():
+    all_routes = dict(collect_routes(get_resolver().url_patterns))
+
+    assert SUPPORT_ADMIN_ROUTES.issubset(all_routes.keys()), (
+        f"Missing support admin routes: {SUPPORT_ADMIN_ROUTES - all_routes.keys()}"
+    )
+
+    for route in SUPPORT_ADMIN_ROUTES:
+        view_class = getattr(all_routes[route], "cls", None)
+        assert view_class is not None, f"{route} is not a class-based view"
+        assert IsSupportAdmin in view_class.permission_classes, (
+            f"{route} is missing IsSupportAdmin"
+        )
+        assert IsSystemAdminRoleOnly not in view_class.permission_classes, (
+            f"{route} must not use IsSystemAdminRoleOnly — support uses IsSupportAdmin"
+        )
 
 
 def test_booking_admin_routes_require_admin_role():
