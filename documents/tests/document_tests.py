@@ -5,6 +5,7 @@ from rest_framework.test import APIClient
 
 from accounts.models import User
 from cart.tests.helpers import make_business, make_user
+from businesses.models import Business
 
 from ..models import BusinessDocument
 from ..serializers import clean_filename
@@ -158,3 +159,130 @@ class DocumentDownloadAccessTests(DocumentBase):
         document.file.delete(save=False)
         response = self.api(self.vendor).get(self.download_url(document))
         self.assertEqual(response.status_code, 404)
+        
+        
+class ReplaceDraftDocumentTests(DocumentBase):
+    def setUp(self):
+        super().setUp()
+        self.set_business_status(Business.VerificationStatus.DRAFT)
+
+    def set_business_status(self, value):
+        Business.objects.filter(pk=self.business.pk).update(verification_status=value)
+
+    def replace(self, document, user=None, name="Replacement.pdf", content=None):
+        file = SimpleUploadedFile(
+            name, PDF if content is None else content, content_type="application/pdf"
+        )
+        return self.api(user or self.vendor).post(
+            reverse("business-document-resubmit", kwargs={"document_id": document.pk}),
+            {"file": file},
+            format="multipart",
+        )
+
+    def listed(self):
+        response = self.api(self.vendor).get(
+            reverse("business-document-list", kwargs={"business_id": self.business.pk})
+        )
+        return response.data if isinstance(response.data, list) else response.data["results"]
+
+    def test_a_pending_document_on_a_draft_can_be_replaced(self):
+        old = self.make_document("Wrong Licence.pdf", document_type="REGISTRATION")
+
+        response = self.replace(old, name="Right Licence.pdf")
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data["version"], 2)
+        self.assertEqual(response.data["review_status"], "PENDING")
+        self.assertEqual(response.data["document_type"], "REGISTRATION")
+        self.assertEqual(response.data["original_filename"], "Right Licence.pdf")
+        old.refresh_from_db()
+        self.assertEqual(old.review_status, BusinessDocument.ReviewStatus.SUPERSEDED)
+        new = BusinessDocument.objects.get(pk=response.data["document_id"])
+        self.assertEqual(new.previous_version_id, old.pk)
+
+    def test_the_list_then_shows_only_the_replacement(self):
+        old = self.make_document("Wrong Licence.pdf")
+        self.replace(old, name="Right Licence.pdf")
+        self.assertEqual(
+            [row["original_filename"] for row in self.listed()], ["Right Licence.pdf"]
+        )
+
+    def test_replacing_does_not_change_the_business_status(self):
+        old = self.make_document()
+        self.replace(old)
+        self.business.refresh_from_db()
+        self.assertEqual(
+            self.business.verification_status, Business.VerificationStatus.DRAFT
+        )
+
+    def test_a_replacement_can_be_replaced_again(self):
+        first = self.replace(self.make_document())
+        second_source = BusinessDocument.objects.get(pk=first.data["document_id"])
+        second = self.replace(second_source, name="Third.pdf")
+        self.assertEqual(second.status_code, 201)
+        self.assertEqual(second.data["version"], 3)
+        self.assertEqual(len(self.listed()), 1)
+
+    def test_types_that_allow_several_files_can_be_replaced_too(self):
+        other = self.make_document("Extra.pdf", document_type="OTHER")
+        self.assertEqual(self.replace(other).status_code, 201)
+
+    def test_a_submitted_business_cannot_replace_unreviewed_documents(self):
+        old = self.make_document()
+        self.set_business_status(Business.VerificationStatus.PENDING)
+
+        response = self.replace(old)
+
+        self.assertEqual(response.status_code, 400)
+        old.refresh_from_db()
+        self.assertEqual(old.review_status, BusinessDocument.ReviewStatus.PENDING)
+        self.assertEqual(BusinessDocument.objects.count(), 1)
+
+    def test_an_approved_document_is_not_replaced_silently(self):
+        old = self.make_document(review_status=BusinessDocument.ReviewStatus.APPROVED)
+        self.assertEqual(self.replace(old).status_code, 400)
+        self.assertEqual(BusinessDocument.objects.count(), 1)
+
+    def test_a_document_that_was_already_replaced_cannot_be_replaced_again(self):
+        old = self.make_document()
+        self.replace(old)
+        self.assertEqual(self.replace(old).status_code, 400)
+
+    def test_requested_corrections_still_work_on_a_business_that_is_not_a_draft(self):
+        self.set_business_status(Business.VerificationStatus.CHANGES_REQUESTED)
+        old = self.make_document(
+            review_status=BusinessDocument.ReviewStatus.CHANGES_REQUESTED
+        )
+        self.assertEqual(self.replace(old).status_code, 201)
+
+    def test_a_bad_file_leaves_the_old_document_untouched(self):
+        old = self.make_document()
+
+        response = self.replace(old, name="fake.pdf", content=b"this is not a pdf")
+
+        self.assertEqual(response.status_code, 400)
+        old.refresh_from_db()
+        self.assertEqual(old.review_status, BusinessDocument.ReviewStatus.PENDING)
+        self.assertEqual(BusinessDocument.objects.count(), 1)
+
+    def test_only_the_owning_vendor_can_replace(self):
+        old = self.make_document()
+        self.assertEqual(self.replace(old, user=self.other_vendor).status_code, 404)
+        self.assertEqual(self.replace(old, user=self.customer).status_code, 403)
+        url = reverse("business-document-resubmit", kwargs={"document_id": old.pk})
+        self.assertEqual(self.api().post(url).status_code, 401)
+        self.assertEqual(BusinessDocument.objects.count(), 1)
+
+    def test_can_replace_flag_in_the_list(self):
+        self.make_document("Pending.pdf", document_type="REGISTRATION")
+        self.make_document(
+            "Approved.pdf",
+            document_type="TAX",
+            review_status=BusinessDocument.ReviewStatus.APPROVED,
+        )
+        flags = {row["original_filename"]: row["can_replace"] for row in self.listed()}
+        self.assertEqual(flags, {"Pending.pdf": True, "Approved.pdf": False})
+
+        self.set_business_status(Business.VerificationStatus.PENDING)
+        flags = {row["original_filename"]: row["can_replace"] for row in self.listed()}
+        self.assertEqual(flags, {"Pending.pdf": False, "Approved.pdf": False})

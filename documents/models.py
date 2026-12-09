@@ -117,7 +117,17 @@ class BusinessDocument(TimeStampedModel):
     def content_type(self):
         return CONTENT_TYPES.get(self.stored_extension, "application/octet-stream")
     
-    
+    @property
+    def can_be_replaced(self):
+        """Whether the vendor may swap this file for a new one."""
+        from businesses.models import Business  # avoids a circular import
+
+        if self.review_status == self.ReviewStatus.CHANGES_REQUESTED:
+            return True
+        return (
+            self.review_status == self.ReviewStatus.PENDING
+            and self.business.verification_status == Business.VerificationStatus.DRAFT
+        )
     def __str__(self):
         return f"{self.document_type} — {self.business.name}"
 

@@ -68,6 +68,7 @@ class BusinessDocumentListView(generics.ListAPIView):
         return (
             BusinessDocument.objects
             .filter(business=business)
+            .select_related("business")
             .exclude(
                 review_status=BusinessDocument.ReviewStatus.SUPERSEDED
             )
@@ -193,11 +194,14 @@ class BusinessDocumentReviewView(APIView):
 
 @extend_schema(
     tags=["documents"],
-    summary="Resubmit a corrected business document",
+    summary="Replace a business document",
     description=(
-        "Allows a vendor to replace a document after an administrator "
-        "has requested corrections. The previous document is retained "
-        "as SUPERSEDED, and the replacement is submitted as PENDING."
+        "Replaces a document with a new file. Allowed when an administrator has "
+        "requested corrections, or when the document is still unreviewed on a "
+        "business that is still a draft (for example a wrong file was uploaded). "
+        "The previous document is kept as SUPERSEDED and the replacement is "
+        "submitted as PENDING. The business status is not changed. Use the "
+        "can_replace flag on the document to decide whether to show the button."
     ),
     request=BusinessDocumentResubmissionSerializer,
     responses={201: BusinessDocumentReadSerializer},
@@ -208,43 +212,37 @@ class BusinessDocumentResubmissionView(APIView):
 
     @transaction.atomic
     def post(self, request, document_id):
+        # The business is loaded in the same locked query, so a submission can't slip in half way through a replacement.
         previous_document = get_object_or_404(
-            BusinessDocument.objects.select_for_update(),
+            BusinessDocument.objects.select_related("business").select_for_update(),
             document_id=document_id,
             business__vendor=request.user,
         )
 
-        if (
-            previous_document.review_status
-            != BusinessDocument.ReviewStatus.CHANGES_REQUESTED
-        ):
+        if not previous_document.can_be_replaced:
             raise serializers.ValidationError(
-                "Only documents with requested corrections "
-                "can be resubmitted."
+                "This document can't be replaced. Only a document an "
+                "administrator asked to be corrected, or an unreviewed one on "
+                "a draft business, can be replaced."
             )
 
-        serializer = BusinessDocumentResubmissionSerializer(
-            data=request.data
-        )
+        serializer = BusinessDocumentResubmissionSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        uploaded_file = serializer.validated_data["file"]
 
         replacement = BusinessDocument.objects.create(
             business=previous_document.business,
             uploaded_by=request.user,
             document_type=previous_document.document_type,
-            file=serializer.validated_data["file"],
-            original_filename=clean_filename(serializer.validated_data["file"].name),
+            file=uploaded_file,
+            original_filename=clean_filename(uploaded_file.name),
             version=previous_document.version + 1,
             previous_version=previous_document,
             review_status=BusinessDocument.ReviewStatus.PENDING,
         )
 
-        previous_document.review_status = (
-            BusinessDocument.ReviewStatus.SUPERSEDED
-        )
-        previous_document.save(
-            update_fields=["review_status", "updated_at"]
-        )
+        previous_document.review_status = BusinessDocument.ReviewStatus.SUPERSEDED
+        previous_document.save(update_fields=["review_status", "updated_at"])
 
         return Response(
             BusinessDocumentReadSerializer(replacement).data,

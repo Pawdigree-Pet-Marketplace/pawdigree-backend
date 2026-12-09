@@ -86,6 +86,7 @@ class BusinessDocumentReadSerializer(serializers.ModelSerializer):
     size_bytes = serializers.SerializerMethodField()
     download_url = serializers.SerializerMethodField()
     preview_url = serializers.SerializerMethodField()
+    can_replace = serializers.BooleanField(source="can_be_replaced", read_only=True)
 
     class Meta:
         model = BusinessDocument
@@ -102,6 +103,7 @@ class BusinessDocumentReadSerializer(serializers.ModelSerializer):
             "created_at",
             "download_url",
             "preview_url",
+            "can_replace",
         )
         read_only_fields = fields
 
