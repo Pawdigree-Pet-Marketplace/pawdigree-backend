@@ -56,7 +56,7 @@ class BusinessDocumentUploadSerializer(serializers.ModelSerializer):
             "document_id",
             "business",
             "document_type",
-            "original_filename"
+            "original_filename",
             "file",
             "created_at",
         )

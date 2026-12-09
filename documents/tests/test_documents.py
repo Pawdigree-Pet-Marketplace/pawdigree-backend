@@ -47,6 +47,18 @@ class DocumentBase(TestCase):
 
     def download_url(self, document):
         return reverse("business-document-download", kwargs={"document_id": document.pk})
+    
+    def open_document(self, document, user=None, **params):
+        """GET a document and read all of it, which also closes the file.
+
+        Don't call response.close() in a test: it fires request_finished and
+        closes the test database connection. Reading the stream through the
+        test client closes the file safely.
+        """
+        response = self.api(user or self.vendor).get(self.download_url(document), params)
+        if response.streaming:
+            response.body = b"".join(response.streaming_content)
+        return response
 
 
 class OriginalFilenameTests(DocumentBase):
@@ -115,19 +127,19 @@ class DocumentDownloadAccessTests(DocumentBase):
     def test_the_owning_vendor_can_download_with_the_original_name(self):
         document = self.make_document("Trading Licence 2026.pdf")
 
-        response = self.api(self.vendor).get(self.download_url(document))
+        response = self.open_document(document)
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response["Content-Type"], "application/pdf")
         self.assertIn("attachment", response["Content-Disposition"])
         self.assertIn("Trading Licence 2026.pdf", response["Content-Disposition"])
         self.assertEqual(response["X-Content-Type-Options"], "nosniff")
-        self.assertTrue(b"".join(response.streaming_content).startswith(b"%PDF-"))
+        self.assertTrue(response.body.startswith(b"%PDF-"))
 
     def test_inline_preview(self):
         document = self.make_document()
 
-        response = self.api(self.vendor).get(self.download_url(document), {"disposition": "inline"})
+        response = self.open_document(document, disposition="inline")
 
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response["Content-Disposition"].startswith("inline"))
@@ -135,12 +147,12 @@ class DocumentDownloadAccessTests(DocumentBase):
 
     def test_an_unknown_disposition_falls_back_to_download(self):
         document = self.make_document()
-        response = self.api(self.vendor).get(self.download_url(document), {"disposition": "weird"})
+        response = self.open_document(document, disposition="weird")
         self.assertTrue(response["Content-Disposition"].startswith("attachment"))
 
     def test_admins_can_still_open_any_document(self):
         document = self.make_document()
-        self.assertEqual(self.api(self.admin).get(self.download_url(document)).status_code, 200)
+        self.assertEqual(self.open_document(document, user=self.admin).status_code, 200)
 
     def test_another_vendor_cannot_open_it(self):
         document = self.make_document()
