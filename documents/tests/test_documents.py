@@ -160,7 +160,7 @@ class DocumentDownloadAccessTests(DocumentBase):
 
     def test_a_customer_cannot_open_it(self):
         document = self.make_document()
-        self.assertEqual(self.api(self.customer).get(self.download_url(document)).status_code, 404)
+        self.assertEqual(self.api(self.customer).get(self.download_url(document)).status_code, 403)
 
     def test_anonymous_gets_401(self):
         document = self.make_document()

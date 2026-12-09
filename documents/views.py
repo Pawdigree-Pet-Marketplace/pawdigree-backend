@@ -96,7 +96,7 @@ class BusinessDocumentListView(generics.ListAPIView):
     responses={200: {"type": "string", "format": "binary"}},
 )
 class BusinessDocumentDownloadView(APIView):
-    permission_classes = (IsAuthenticated,)
+    permission_classes = (IsAuthenticated, IsAdmin | IsVendor)
 
     def get(self, request, document_id):
         documents = BusinessDocument.objects.select_related("business")
