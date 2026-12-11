@@ -7,6 +7,8 @@ from django.db.models import F, Q
 
 from common.models import TimeStampedModel
 
+from .crypto import decrypt, encrypt
+
 
 class WalletSettings(TimeStampedModel):
     """The single row of wallet settings an admin can change."""
@@ -121,3 +123,54 @@ class WalletEntry(TimeStampedModel):
 
     def __str__(self):
         return f"{self.entry_type} {self.net_amount} ({self.status})"
+
+
+class PayoutMethod(TimeStampedModel):
+    """Where a vendor wants withdrawals sent.
+
+    The account number (a phone number for mobile money) is stored encrypted.
+    Only the last four digits are kept in plain text, for masked display.
+    """
+
+    class Kind(models.TextChoices):
+        MOBILE_MONEY = "MOBILE_MONEY", "Mobile money"
+        BANK = "BANK", "Bank transfer"
+
+    vendor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="payout_methods",
+    )
+    kind = models.CharField(max_length=15, choices=Kind.choices)
+    # The mobile money network, or the bank's name.
+    provider = models.CharField(max_length=100)
+    account_name = models.CharField(max_length=120)
+    account_number_encrypted = models.TextField()
+    last_digits = models.CharField(max_length=4)
+    is_default = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ("-is_default", "-created_at", "-id")
+        constraints = (
+            models.UniqueConstraint(
+                fields=["vendor"],
+                condition=Q(is_default=True),
+                name="one_default_payout_method_per_vendor",
+            ),
+        )
+
+    def set_account_number(self, number):
+        self.account_number_encrypted = encrypt(number)
+        self.last_digits = number[-4:]
+
+    @property
+    def account_number(self):
+        """The full number. Only for admin payout screens, never for vendor responses."""
+        return decrypt(self.account_number_encrypted)
+
+    @property
+    def masked_account(self):
+        return f"****{self.last_digits}"
+
+    def __str__(self):
+        return f"{self.provider} {self.masked_account}"
