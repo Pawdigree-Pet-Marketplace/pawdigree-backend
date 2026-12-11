@@ -1,5 +1,6 @@
 from decimal import ROUND_HALF_UP, Decimal
 
+from django.db.models import Q, Sum
 from django.utils import timezone
 
 from orders.models import VendorOrder
@@ -63,3 +64,44 @@ def settle_vendor_order_earning(vendor_order, new_status):
         )
     elif new_status == VendorOrder.Status.CANCELLED:
         pending.update(status=WalletEntry.Status.VOIDED, updated_at=now)
+
+
+ZERO = Decimal("0.00")
+
+
+def wallet_entries(vendor, business=None):
+    """The vendor's ledger rows, or only one business's rows."""
+    entries = WalletEntry.objects.filter(vendor=vendor)
+    if business is not None:
+        entries = entries.filter(business=business)
+    return entries
+
+
+def wallet_balances(vendor, business=None):
+    """Add up a vendor's ledger. Nothing is stored: every figure comes from rows.
+
+    pending: earnings still waiting for delivery.
+    available: everything released, minus refunds and withdrawals. It can be
+    negative.
+    total_earned, gross_sales, commission_paid: earnings that were not voided.
+    withdrawn: money already taken out.
+    """
+    types = WalletEntry.Type
+    statuses = WalletEntry.Status
+    kept_earning = Q(entry_type=types.EARNING) & ~Q(status=statuses.VOIDED)
+
+    totals = wallet_entries(vendor, business).aggregate(
+        pending=Sum(
+            "net_amount",
+            filter=Q(entry_type=types.EARNING, status=statuses.PENDING),
+        ),
+        available=Sum("net_amount", filter=Q(status=statuses.AVAILABLE)),
+        total_earned=Sum("net_amount", filter=kept_earning),
+        gross_sales=Sum("gross_amount", filter=kept_earning),
+        commission_paid=Sum("commission_amount", filter=kept_earning),
+        withdrawn=Sum("net_amount", filter=Q(entry_type=types.WITHDRAWAL)),
+    )
+    balances = {name: value or ZERO for name, value in totals.items()}
+    # Withdrawals are stored as negative rows; show the amount taken out.
+    balances["withdrawn"] = -balances["withdrawn"]
+    return balances
