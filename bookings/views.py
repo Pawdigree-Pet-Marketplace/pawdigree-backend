@@ -305,7 +305,7 @@ class CustomerBookingListView(generics.ListAPIView):
 
         queryset = (
             Booking.objects.filter(customer=self.request.user)
-            .select_related("service")
+            .select_related("service__business")
             .order_by("-created_at", "-booking_id")
         )
 
