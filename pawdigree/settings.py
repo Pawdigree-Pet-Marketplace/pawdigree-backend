@@ -114,6 +114,7 @@ INSTALLED_APPS = [
     'comparisons',
     'messaging',
     'support',
+    'wallets',
 ]
 
 PAYMENT_CURRENCY = "UGX"  # the currency your gateway account uses
