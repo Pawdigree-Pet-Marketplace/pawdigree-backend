@@ -9,6 +9,8 @@ from .views import (
     PaymentStatusView,
     PaymentWebhookView,
     SandboxPaymentSimulationView,
+    SavedPaymentPreferenceListCreateView,
+    SavedPaymentPreferenceRetrieveUpdateDestroyView,
     StartPaymentView,
     VendorPaymentListView,
 )
@@ -29,6 +31,12 @@ urlpatterns = [
         name="payment-admin-mark-refunded",
     ),
     path("mine/", MyPaymentListView.as_view(), name="payment-mine"),
+    path("saved/", SavedPaymentPreferenceListCreateView.as_view(), name="payment-saved-list"),
+    path(
+        "saved/<int:pk>/",
+        SavedPaymentPreferenceRetrieveUpdateDestroyView.as_view(),
+        name="payment-saved-detail",
+    ),
     path("vendor/", VendorPaymentListView.as_view(), name="payment-vendor-list"),
     path("admin/", AdminPaymentListView.as_view(), name="payment-admin-list"),
 ]

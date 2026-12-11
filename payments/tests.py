@@ -42,7 +42,7 @@ from products.models import Product
 from .gateways import GatewayError, GatewayEvent
 from .gateways.pesapal import PesapalGateway
 from .gateways.sandbox import SandboxGateway
-from .models import Payment
+from .models import Payment, SavedPaymentPreference
 from .services import PaymentGatewayUnavailable, process_gateway_event, start_payment
 from .views import SandboxPaymentSimulationView
 
@@ -1772,3 +1772,175 @@ class VendorPaymentListTests(PaymentListBase):
         for user in (self.customer, self.admin):
             with self.subTest(role=user.role):
                 self.assertEqual(self.api(user).get(self.url).status_code, 403)
+
+
+class SavedPaymentPreferenceApiTests(SandboxCase):
+    """Tests for the saved payment preference API."""
+
+    def list_url(self):
+        return reverse("payment-saved-list")
+
+    def detail_url(self, pk):
+        return reverse("payment-saved-detail", kwargs={"pk": pk})
+
+    def test_login_is_required_to_list(self):
+        self.assertEqual(self.api_client().get(self.list_url()).status_code, 401)
+
+    def test_login_is_required_to_create(self):
+        self.assertEqual(
+            self.api_client().post(self.list_url(), {}, format="json").status_code,
+            401,
+        )
+
+    def test_create_saved_preference(self):
+        response = self.api_client(self.customer).post(
+            self.list_url(),
+            {"provider": "airtel_money", "phone_number": "0701234567"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data["provider"], "airtel_money")
+        self.assertEqual(response.data["phone_number"], "0701234567")
+        self.assertIn("id", response.data)
+        self.assertIn("created_at", response.data)
+        self.assertIn("updated_at", response.data)
+
+        preference = SavedPaymentPreference.objects.get(customer=self.customer)
+        self.assertEqual(preference.provider, "airtel_money")
+        self.assertEqual(preference.phone_number, "0701234567")
+
+    def test_create_normalizes_phone_number(self):
+        response = self.api_client(self.customer).post(
+            self.list_url(),
+            {"provider": "mtn_momo", "phone_number": "+256 771 234 567"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data["phone_number"], "0771234567")
+
+    def test_retrieve_saved_preferences(self):
+        SavedPaymentPreference.objects.create(
+            customer=self.customer,
+            provider="mtn_momo",
+            phone_number="0771234567",
+        )
+        response = self.api_client(self.customer).get(self.list_url())
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data), 1)
+        self.assertEqual(response.data[0]["provider"], "mtn_momo")
+        self.assertEqual(response.data[0]["phone_number"], "0771234567")
+
+    def test_update_saved_phone_number(self):
+        preference = SavedPaymentPreference.objects.create(
+            customer=self.customer,
+            provider="airtel_money",
+            phone_number="0701234567",
+        )
+        response = self.api_client(self.customer).patch(
+            self.detail_url(preference.pk),
+            {"phone_number": "0750000000"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["phone_number"], "0750000000")
+        preference.refresh_from_db()
+        self.assertEqual(preference.phone_number, "0750000000")
+
+    def test_change_provider(self):
+        preference = SavedPaymentPreference.objects.create(
+            customer=self.customer,
+            provider="airtel_money",
+            phone_number="0701234567",
+        )
+        response = self.api_client(self.customer).patch(
+            self.detail_url(preference.pk),
+            {"provider": "mtn_momo", "phone_number": "0771234567"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["provider"], "mtn_momo")
+        self.assertEqual(response.data["phone_number"], "0771234567")
+
+    def test_delete_saved_preference(self):
+        preference = SavedPaymentPreference.objects.create(
+            customer=self.customer,
+            provider="airtel_money",
+            phone_number="0701234567",
+        )
+        response = self.api_client(self.customer).delete(
+            self.detail_url(preference.pk)
+        )
+        self.assertEqual(response.status_code, 204)
+        self.assertFalse(
+            SavedPaymentPreference.objects.filter(customer=self.customer).exists()
+        )
+
+    def test_customer_cannot_access_another_customers_preference(self):
+        stranger = make_user("stranger@test.com", User.Role.CUSTOMER)
+        preference = SavedPaymentPreference.objects.create(
+            customer=stranger,
+            provider="airtel_money",
+            phone_number="0701234567",
+        )
+        response = self.api_client(self.customer).get(
+            self.detail_url(preference.pk)
+        )
+        self.assertEqual(response.status_code, 404)
+        response = self.api_client(self.customer).patch(
+            self.detail_url(preference.pk),
+            {"phone_number": "0750000000"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 404)
+        response = self.api_client(self.customer).delete(
+            self.detail_url(preference.pk)
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_rejects_invalid_provider(self):
+        response = self.api_client(self.customer).post(
+            self.list_url(),
+            {"provider": "pesapal", "phone_number": "0701234567"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("provider", response.data)
+
+    def test_rejects_invalid_phone_number(self):
+        response = self.api_client(self.customer).post(
+            self.list_url(),
+            {"provider": "airtel_money", "phone_number": "not-a-phone"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("phone_number", response.data)
+
+    def test_one_preference_per_customer(self):
+        self.api_client(self.customer).post(
+            self.list_url(),
+            {"provider": "airtel_money", "phone_number": "0701234567"},
+            format="json",
+        )
+        response = self.api_client(self.customer).post(
+            self.list_url(),
+            {"provider": "mtn_momo", "phone_number": "0771234567"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data["provider"], "mtn_momo")
+        self.assertEqual(response.data["phone_number"], "0771234567")
+        self.assertEqual(
+            SavedPaymentPreference.objects.filter(customer=self.customer).count(), 1
+        )
+
+    def test_never_stores_pin_or_card_fields(self):
+        response = self.api_client(self.customer).post(
+            self.list_url(),
+            {"provider": "airtel_money", "phone_number": "0701234567"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201)
+        self.assertNotIn("pin", response.data)
+        self.assertNotIn("card_number", response.data)
+        self.assertNotIn("cvv", response.data)
+        self.assertNotIn("expiry", response.data)

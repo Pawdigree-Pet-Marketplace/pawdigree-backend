@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import Payment
+from .models import Payment, SavedPaymentPreference
 
 
 class StartPaymentSerializer(serializers.Serializer):
@@ -87,3 +87,39 @@ class AdminPaymentFilterSerializer(serializers.Serializer):
                 {"date_from": "date_from cannot be after date_to."}
             )
         return attrs
+
+
+def normalize_uganda_phone(value):
+    """Normalize a Ugandan mobile number to the 07XXXXXXXX format."""
+    import re
+
+    cleaned = "".join(ch for ch in value if ch.isdigit() or ch == "+")
+
+    if cleaned.startswith("+256"):
+        national = "0" + cleaned[4:]
+    elif cleaned.startswith("256"):
+        national = "0" + cleaned[3:]
+    elif cleaned.startswith("0"):
+        national = cleaned
+    elif len(cleaned) == 9 and cleaned.startswith("7"):
+        national = "0" + cleaned
+    else:
+        national = cleaned
+
+    if not re.fullmatch(r"07\d{8}", national):
+        raise serializers.ValidationError(
+            "Enter a valid Ugandan mobile number, e.g. 0771 234 567."
+        )
+    return national
+
+
+class SavedPaymentPreferenceSerializer(serializers.ModelSerializer):
+    """A customer's saved mobile money payment preference."""
+
+    class Meta:
+        model = SavedPaymentPreference
+        fields = ("id", "provider", "phone_number", "created_at", "updated_at")
+        read_only_fields = ("id", "created_at", "updated_at")
+
+    def validate_phone_number(self, value):
+        return normalize_uganda_phone(value)

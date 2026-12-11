@@ -11,11 +11,12 @@ from common.permissions import IsAdmin, IsCustomer, IsVendor
 
 from .gateways import GatewayError, GatewayEvent, get_gateway
 from .methods import PAYMENT_METHODS, POWERED_BY, list_methods
-from .models import Payment
+from .models import Payment, SavedPaymentPreference
 from .serializers import (
     AdminPaymentFilterSerializer,
     AdminPaymentSerializer,
     PaymentSerializer,
+    SavedPaymentPreferenceSerializer,
     StartPaymentSerializer,
     VendorPaymentSerializer,
 )
@@ -196,8 +197,42 @@ class SandboxPaymentSimulationView(APIView):
         payment = process_gateway_event(event)
 
         return Response(PaymentSerializer(payment).data)
-    
-    
+
+
+class SavedPaymentPreferenceListCreateView(generics.ListCreateAPIView):
+    """List and create the authenticated customer's saved payment preference."""
+
+    serializer_class = SavedPaymentPreferenceSerializer
+    permission_classes = (IsAuthenticated, IsCustomer)
+
+    def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return SavedPaymentPreference.objects.none()
+        return SavedPaymentPreference.objects.filter(customer=self.request.user)
+
+    def perform_create(self, serializer):
+        """Save or update the single preference for this customer."""
+        instance, _created = SavedPaymentPreference.objects.update_or_create(
+            customer=self.request.user,
+            defaults=serializer.validated_data,
+        )
+        serializer.instance = instance
+
+
+class SavedPaymentPreferenceRetrieveUpdateDestroyView(
+    generics.RetrieveUpdateDestroyAPIView
+):
+    """Retrieve, update, or delete the authenticated customer's saved preference."""
+
+    serializer_class = SavedPaymentPreferenceSerializer
+    permission_classes = (IsAuthenticated, IsCustomer)
+
+    def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return SavedPaymentPreference.objects.none()
+        return SavedPaymentPreference.objects.filter(customer=self.request.user)
+
+
 class PaymentPagination(PageNumberPagination):
     page_size = 20
     page_size_query_param = "page_size"
