@@ -1,5 +1,9 @@
 from decimal import ROUND_HALF_UP, Decimal
 
+from django.utils import timezone
+
+from orders.models import VendorOrder
+
 from .models import WalletEntry, WalletSettings
 
 TWO_PLACES = Decimal("0.01")
@@ -38,3 +42,24 @@ def credit_order_earnings(order):
                 "description": f"Order #{order.pk}",
             },
         )
+
+
+def settle_vendor_order_earning(vendor_order, new_status):
+    """Move a vendor order's pending earning when the order reaches its outcome.
+
+    Delivered: the earning becomes available. Cancelled: it is voided, so it
+    never counts. Only pending earnings change, so calling this twice is
+    harmless. Call it inside the transaction that changes the status.
+    """
+    pending = WalletEntry.objects.filter(
+        vendor_order=vendor_order,
+        entry_type=WalletEntry.Type.EARNING,
+        status=WalletEntry.Status.PENDING,
+    )
+    now = timezone.now()
+    if new_status == VendorOrder.Status.DELIVERED:
+        pending.update(
+            status=WalletEntry.Status.AVAILABLE, available_at=now, updated_at=now
+        )
+    elif new_status == VendorOrder.Status.CANCELLED:
+        pending.update(status=WalletEntry.Status.VOIDED, updated_at=now)
