@@ -29,6 +29,7 @@ urlpatterns = [
     path('api/bookings/', include('bookings.urls')),
     path('api/vendor/transactions/', include('transactions.urls')),
     path('api/vendor/dashboard/', include('transactions.dashboard_urls')),
+    path('api/vendor/wallet/', include('wallets.urls')),
     path('api/audit-logs/', include('audit.urls')),
     path('api/reports/', include('reports.urls')),
     path('api/reviews/', include('reviews.urls')),
