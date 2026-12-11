@@ -64,6 +64,7 @@ class WalletEntry(TimeStampedModel):
     class Status(models.TextChoices):
         PENDING = "PENDING", "Pending"
         AVAILABLE = "AVAILABLE", "Available"
+        VOIDED = "VOIDED", "Voided"
 
     vendor = models.ForeignKey(
         settings.AUTH_USER_MODEL,
