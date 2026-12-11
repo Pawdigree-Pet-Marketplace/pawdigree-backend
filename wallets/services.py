@@ -1,14 +1,25 @@
 from datetime import timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
+from django.db import transaction
 from django.db.models import Q, Sum
 from django.utils import timezone
 
-from orders.models import VendorOrder
+from audit.services import record as record_audit
+from orders.models import Order, VendorOrder, VendorOrderStatusEvent
 
 from .models import WalletEntry, WalletSettings
 
 TWO_PLACES = Decimal("0.01")
+
+
+def earning_amounts(vendor_order, rate):
+    """Gross item total and commission for one vendor order, at a given rate."""
+    gross = sum(
+        (item.subtotal for item in vendor_order.items.all()), Decimal("0.00")
+    ).quantize(TWO_PLACES)
+    commission = (gross * rate / 100).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+    return gross, commission
 
 
 def credit_order_earnings(order):
@@ -26,10 +37,7 @@ def credit_order_earnings(order):
     )
 
     for vendor_order in vendor_orders:
-        gross = sum(
-            (item.subtotal for item in vendor_order.items.all()), Decimal("0.00")
-        ).quantize(TWO_PLACES)
-        commission = (gross * rate / 100).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+        gross, commission = earning_amounts(vendor_order, rate)
 
         WalletEntry.objects.get_or_create(
             vendor_order=vendor_order,
@@ -130,3 +138,112 @@ def release_due_earnings(now=None):
         release_at__lte=now,
         vendor_order__status=VendorOrder.Status.DELIVERED,
     ).update(status=WalletEntry.Status.AVAILABLE, available_at=now, updated_at=now)
+
+
+def backfill_earnings(dry_run=False, now=None):
+    """Credit earnings for paid vendor orders made before the wallet existed.
+
+    Credited: vendor orders that are paid, processing, shipped or delivered,
+    whose order is paid and that have no refund. Skipped: cancelled, expired,
+    unpaid and refunded ones, and any vendor order that already has an
+    earning, so running this twice credits nothing twice.
+
+    Not delivered: a pending earning, like a new paid order. Delivered: the
+    hold counts from the delivery time. If it has already passed the earning
+    is created available, otherwise it stays pending until the release
+    command frees it. With dry_run nothing is written. Returns the counts
+    and totals.
+    """
+    now = now or timezone.now()
+    wallet_settings = WalletSettings.load()
+    rate = wallet_settings.commission_percent
+    hold = timedelta(days=wallet_settings.hold_days)
+    statuses = VendorOrder.Status
+
+    candidates = (
+        VendorOrder.objects.filter(
+            order__status=Order.Status.PAID,
+            status__in=(
+                statuses.PAID,
+                statuses.PROCESSING,
+                statuses.SHIPPED,
+                statuses.DELIVERED,
+            ),
+            refund_status=VendorOrder.RefundStatus.NONE,
+        )
+        .exclude(wallet_entries__entry_type=WalletEntry.Type.EARNING)
+        .select_related("business")
+        .prefetch_related("items")
+    )
+
+    result = {
+        "credited": 0,
+        "available": 0,
+        "pending": 0,
+        "gross": ZERO,
+        "commission": ZERO,
+        "net": ZERO,
+    }
+
+    with transaction.atomic():
+        for vendor_order in candidates:
+            gross, commission = earning_amounts(vendor_order, rate)
+            status = WalletEntry.Status.PENDING
+            release_at = available_at = None
+
+            if vendor_order.status == statuses.DELIVERED:
+                delivered_at = (
+                    VendorOrderStatusEvent.objects.filter(
+                        vendor_order=vendor_order, to_status=statuses.DELIVERED
+                    )
+                    .order_by("-created_at")
+                    .values_list("created_at", flat=True)
+                    .first()
+                ) or vendor_order.updated_at
+                release_at = delivered_at + hold
+                if release_at <= now:
+                    status = WalletEntry.Status.AVAILABLE
+                    available_at = release_at
+
+            if not dry_run:
+                _, created = WalletEntry.objects.get_or_create(
+                    vendor_order=vendor_order,
+                    entry_type=WalletEntry.Type.EARNING,
+                    defaults={
+                        "vendor_id": vendor_order.business.vendor_id,
+                        "business": vendor_order.business,
+                        "status": status,
+                        "gross_amount": gross,
+                        "commission_rate": rate,
+                        "commission_amount": commission,
+                        "net_amount": gross - commission,
+                        "release_at": release_at,
+                        "available_at": available_at,
+                        "description": f"Order #{vendor_order.order_id} (backfilled)",
+                    },
+                )
+                if not created:
+                    continue
+
+            result["credited"] += 1
+            result[status.lower()] += 1
+            result["gross"] += gross
+            result["commission"] += commission
+            result["net"] += gross - commission
+
+        if not dry_run and result["credited"]:
+            record_audit(
+                actor=None,
+                action="wallet.backfill",
+                details={
+                    "credited": result["credited"],
+                    "available": result["available"],
+                    "pending": result["pending"],
+                    "gross": str(result["gross"]),
+                    "commission": str(result["commission"]),
+                    "net": str(result["net"]),
+                    "commission_rate": str(rate),
+                    "hold_days": wallet_settings.hold_days,
+                },
+            )
+    return result
