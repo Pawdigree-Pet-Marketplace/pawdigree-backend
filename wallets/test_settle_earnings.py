@@ -6,7 +6,7 @@ from cart.tests.helpers import make_business, make_category, make_product, make_
 from orders.models import VendorOrder
 from orders.services import change_status, checkout, mark_paid
 
-from .models import WalletEntry
+from .models import WalletEntry, WalletSettings
 
 SHIPPING = {
     "shipping_name": "Jane Doe",
@@ -54,7 +54,10 @@ class SettleEarningsTests(TestCase):
             self.entry(self.business_one).status, WalletEntry.Status.PENDING
         )
 
-    def test_delivery_makes_that_earning_available(self):
+    def test_delivery_with_no_hold_makes_that_earning_available(self):
+        settings_row = WalletSettings.load()
+        settings_row.hold_days = 0
+        settings_row.save()
         self.advance(S.PROCESSING, S.SHIPPED, S.DELIVERED)
 
         delivered = self.entry(self.business_one)

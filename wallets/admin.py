@@ -25,7 +25,7 @@ class WalletEntryAdmin(admin.ModelAdmin):
 
 @admin.register(WalletSettings)
 class WalletSettingsAdmin(admin.ModelAdmin):
-    list_display = ("commission_percent", "updated_at")
+    list_display = ("commission_percent", "hold_days", "updated_at")
 
     def has_add_permission(self, request):
         return not WalletSettings.objects.exists()

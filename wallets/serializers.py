@@ -51,6 +51,7 @@ class WalletEntrySerializer(serializers.ModelSerializer):
             "order_id",
             "vendor_order",
             "available_at",
+            "release_at",
             "created_at",
         )
         read_only_fields = fields

@@ -1,3 +1,4 @@
+from datetime import timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.db.models import Q, Sum
@@ -48,7 +49,8 @@ def credit_order_earnings(order):
 def settle_vendor_order_earning(vendor_order, new_status):
     """Move a vendor order's pending earning when the order reaches its outcome.
 
-    Delivered: the earning becomes available. Cancelled: it is voided, so it
+    Delivered: the hold period starts (or the earning is released at once when
+    the hold is 0 days). Cancelled: it is voided, so it
     never counts. Only pending earnings change, so calling this twice is
     harmless. Call it inside the transaction that changes the status.
     """
@@ -59,9 +61,15 @@ def settle_vendor_order_earning(vendor_order, new_status):
     )
     now = timezone.now()
     if new_status == VendorOrder.Status.DELIVERED:
-        pending.update(
-            status=WalletEntry.Status.AVAILABLE, available_at=now, updated_at=now
-        )
+        hold_days = WalletSettings.load().hold_days
+        if hold_days == 0:
+            pending.update(
+                status=WalletEntry.Status.AVAILABLE, available_at=now, updated_at=now
+            )
+        else:
+            pending.update(
+                release_at=now + timedelta(days=hold_days), updated_at=now
+            )
     elif new_status == VendorOrder.Status.CANCELLED:
         pending.update(status=WalletEntry.Status.VOIDED, updated_at=now)
 
@@ -105,3 +113,20 @@ def wallet_balances(vendor, business=None):
     # Withdrawals are stored as negative rows; show the amount taken out.
     balances["withdrawn"] = -balances["withdrawn"]
     return balances
+
+
+def release_due_earnings(now=None):
+    """Make delivered earnings available once their hold period has passed.
+
+    Only pending earnings whose vendor order is still delivered are released,
+    and each is released once, so running this as often as you like is safe.
+    Returns how many earnings were released.
+    """
+    now = now or timezone.now()
+    return WalletEntry.objects.filter(
+        entry_type=WalletEntry.Type.EARNING,
+        status=WalletEntry.Status.PENDING,
+        release_at__isnull=False,
+        release_at__lte=now,
+        vendor_order__status=VendorOrder.Status.DELIVERED,
+    ).update(status=WalletEntry.Status.AVAILABLE, available_at=now, updated_at=now)
