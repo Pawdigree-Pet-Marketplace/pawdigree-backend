@@ -23,6 +23,14 @@ class WalletSettings(TimeStampedModel):
         ],
         help_text="Share of each sale Pawdigree keeps. Applies to new earnings only.",
     )
+    hold_days = models.PositiveSmallIntegerField(
+        default=3,
+        validators=[MaxValueValidator(90)],
+        help_text=(
+            "Days after delivery before earnings can be withdrawn. 0 releases "
+            "them straight away. Applies to future deliveries only."
+        ),
+    )
 
     class Meta:
         verbose_name_plural = "wallet settings"
@@ -100,6 +108,8 @@ class WalletEntry(TimeStampedModel):
     description = models.CharField(max_length=255, blank=True)
     # When a pending earning became available.
     available_at = models.DateTimeField(null=True, blank=True)
+    # When the hold ends for a delivered earning. Empty until delivery.
+    release_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ("-created_at", "-id")
