@@ -35,6 +35,10 @@ class BookingCreateSerializer(PetDetailsSerializer):
 class BookingSerializer(serializers.ModelSerializer):
     service_name = serializers.CharField(source="service.name", read_only=True)
     status_display = serializers.CharField(source="get_status_display", read_only=True)
+    business_id = serializers.CharField(source="service.business.pk", read_only=True)
+    business_name = serializers.CharField(
+        source="service.business.name", read_only=True
+    )
 
     class Meta:
         model = Booking
@@ -43,10 +47,13 @@ class BookingSerializer(serializers.ModelSerializer):
             "group_id",
             "service",
             "service_name",
+            "business_id",
+            "business_name",
             "start_at",
             "end_at",
             "status",
             "status_display",
+            "price",
             "notes",
             *PET_FIELDS,
             "decision_reason",
@@ -61,6 +68,10 @@ class VendorBookingSerializer(serializers.ModelSerializer):
     customer_id = serializers.IntegerField(source="customer.pk", read_only=True)
     customer_name = serializers.SerializerMethodField()
     service_name = serializers.CharField(source="service.name", read_only=True)
+    business_id = serializers.CharField(source="service.business.pk", read_only=True)
+    business_name = serializers.CharField(
+        source="service.business.name", read_only=True
+    )
 
     class Meta:
         model = Booking
@@ -70,9 +81,12 @@ class VendorBookingSerializer(serializers.ModelSerializer):
             "customer_id",
             "customer_name",
             "service_name",
+            "business_id",
+            "business_name",
             "start_at",
             "end_at",
             "status",
+            "price",
             "notes",
             *PET_FIELDS,
             "decision_reason",
