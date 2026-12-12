@@ -56,6 +56,7 @@ class Notification(models.Model):
             "REFUND_REQUEST_REJECTED",
             "Refund request rejected",
         )
+        REFUND_REQUEST_PROCESSED = "REFUND_REQUEST_PROCESSED", "Refund paid back"
 
     notification_id = models.AutoField(primary_key=True)
     user = models.ForeignKey(
