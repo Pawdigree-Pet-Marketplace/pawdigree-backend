@@ -46,6 +46,16 @@ class Notification(models.Model):
         WITHDRAWAL_APPROVED = "WITHDRAWAL_APPROVED", "Withdrawal approved"
         WITHDRAWAL_REJECTED = "WITHDRAWAL_REJECTED", "Withdrawal rejected"
         WITHDRAWAL_PAID = "WITHDRAWAL_PAID", "Withdrawal paid"
+        # Refund requests after delivery
+        REFUND_REQUEST_NEW = "REFUND_REQUEST_NEW", "Refund request"
+        REFUND_REQUEST_APPROVED = (
+            "REFUND_REQUEST_APPROVED",
+            "Refund request approved",
+        )
+        REFUND_REQUEST_REJECTED = (
+            "REFUND_REQUEST_REJECTED",
+            "Refund request rejected",
+        )
 
     notification_id = models.AutoField(primary_key=True)
     user = models.ForeignKey(

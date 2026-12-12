@@ -11,6 +11,7 @@ from django.utils import timezone
 from rest_framework.exceptions import NotFound, ValidationError
 
 from .models import RefundRequest, RefundSettings, VendorOrder
+from .refund_notifications import notify_requested
 
 CENT = Decimal("0.01")
 
@@ -103,7 +104,7 @@ def create_refund_request(customer, vendor_order_id, reason, description, amount
             )
 
         try:
-            return RefundRequest.objects.create(
+            refund = RefundRequest.objects.create(
                 vendor_order=vendor_order,
                 customer=customer,
                 reason=reason,
@@ -114,3 +115,6 @@ def create_refund_request(customer, vendor_order_id, reason, description, amount
             raise ValidationError(
                 "There is already an open refund request for this order."
             ) from None
+
+        notify_requested(refund)
+        return refund

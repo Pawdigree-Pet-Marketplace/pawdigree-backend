@@ -313,6 +313,15 @@ class RefundRequest(TimeStampedModel):
         choices=Status.choices,
         default=Status.REQUESTED,
     )
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    rejection_reason = models.TextField(blank=True, default="")
 
     class Meta:
         ordering = ("-created_at", "-id")
