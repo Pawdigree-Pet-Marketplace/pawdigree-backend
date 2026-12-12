@@ -95,6 +95,7 @@ class VendorBookingListTests(TestCase):
                 "group_id",
                 "customer_id",
                 "customer_name",
+                "service_id",
                 "service_name",
                 "business_id",
                 "business_name",
@@ -121,6 +122,15 @@ class VendorBookingListTests(TestCase):
         self.assertEqual(row["decision_reason"], "Confirmed by vendor.")
         self.assertNotIn("email", row)
         self.assertNotIn("phone", row)
+
+    def test_response_includes_the_service_id(self):
+        booking = self.make_booking()
+        self.client.force_authenticate(user=self.vendor)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.data[0]["service_id"], booking.service_id)
+        self.assertEqual(response.data[0]["service_id"], self.service.pk)
 
     def test_bookings_are_newest_first_and_id_descending_for_equal_timestamps(self):
         older = self.make_booking()
