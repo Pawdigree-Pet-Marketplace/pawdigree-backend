@@ -34,7 +34,7 @@ class RefundRequestSerializer(serializers.ModelSerializer):
         fields = (
             "id", "vendor_order_id", "order_id", "business_name", "reason",
             "description", "amount", "currency", "status",
-            "created_at", "updated_at",
+            "rejection_reason", "created_at", "updated_at",
         )
         read_only_fields = fields
 
