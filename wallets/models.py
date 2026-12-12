@@ -110,6 +110,14 @@ class WalletEntry(TimeStampedModel):
         on_delete=models.PROTECT,
         related_name="wallet_entries",
     )
+    # The refund request this row pays for, on refund deduction rows only.
+    refund_request = models.ForeignKey(
+        "orders.RefundRequest",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="wallet_entries",
+    )
     entry_type = models.CharField(max_length=20, choices=Type.choices)
     status = models.CharField(
         max_length=10,
@@ -149,6 +157,11 @@ class WalletEntry(TimeStampedModel):
                 fields=["withdrawal"],
                 condition=Q(entry_type="WITHDRAWAL", net_amount__lt=0),
                 name="one_reservation_per_withdrawal",
+            ),
+            models.UniqueConstraint(
+                fields=["refund_request"],
+                condition=Q(entry_type="REFUND_DEDUCTION"),
+                name="one_deduction_per_refund_request",
             ),
         )
 

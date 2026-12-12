@@ -322,6 +322,18 @@ class RefundRequest(TimeStampedModel):
     )
     reviewed_at = models.DateTimeField(null=True, blank=True)
     rejection_reason = models.TextField(blank=True, default="")
+    processed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    processed_at = models.DateTimeField(null=True, blank=True)
+    # The gateway's reference for the money paid back, recorded by the admin.
+    gateway_reference = models.CharField(
+        max_length=100, unique=True, null=True, blank=True
+    )
 
     class Meta:
         ordering = ("-created_at", "-id")
