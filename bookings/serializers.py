@@ -67,6 +67,7 @@ class VendorBookingSerializer(serializers.ModelSerializer):
 
     customer_id = serializers.IntegerField(source="customer.pk", read_only=True)
     customer_name = serializers.SerializerMethodField()
+    service_id = serializers.IntegerField(read_only=True)
     service_name = serializers.CharField(source="service.name", read_only=True)
     business_id = serializers.CharField(source="service.business.pk", read_only=True)
     business_name = serializers.CharField(
@@ -80,6 +81,7 @@ class VendorBookingSerializer(serializers.ModelSerializer):
             "group_id",
             "customer_id",
             "customer_name",
+            "service_id",
             "service_name",
             "business_id",
             "business_name",
