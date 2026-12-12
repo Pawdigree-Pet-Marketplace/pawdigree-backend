@@ -1,6 +1,12 @@
 
 from django.urls import path
 
+from .refund_admin_views import (
+    AdminRefundRequestApproveView,
+    AdminRefundRequestDetailView,
+    AdminRefundRequestListView,
+    AdminRefundRequestRejectView,
+)
 from .refund_views import (
     CustomerRefundRequestDetailView,
     CustomerRefundRequestListCreateView,
@@ -33,6 +39,26 @@ urlpatterns = [
         "my-orders/<int:pk>/",
         CustomerOrderDetailView.as_view(),
         name="customer-order-detail",
+    ),
+    path(
+        "admin/refund-requests/",
+        AdminRefundRequestListView.as_view(),
+        name="admin-refund-request-list",
+    ),
+    path(
+        "admin/refund-requests/<int:pk>/",
+        AdminRefundRequestDetailView.as_view(),
+        name="admin-refund-request-detail",
+    ),
+    path(
+        "admin/refund-requests/<int:pk>/approve/",
+        AdminRefundRequestApproveView.as_view(),
+        name="admin-refund-request-approve",
+    ),
+    path(
+        "admin/refund-requests/<int:pk>/reject/",
+        AdminRefundRequestRejectView.as_view(),
+        name="admin-refund-request-reject",
     ),
     path("vendor/", VendorOrderListView.as_view(), name="vendor-order-list"),
     path(
