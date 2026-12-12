@@ -8,8 +8,10 @@ from common.permissions import IsAdmin
 from .models import RefundRequest
 from .refund_admin_serializers import (
     AdminRefundRequestSerializer,
+    RefundProcessSerializer,
     RefundRejectSerializer,
 )
+from .refund_processing import process_refund_request
 from .refund_review import approve_refund_request, reject_refund_request
 
 
@@ -103,4 +105,30 @@ class AdminRefundRequestRejectView(generics.GenericAPIView):
         serializer = RefundRejectSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         refund = reject_refund_request(pk, request.user, serializer.validated_data["reason"])
+        return Response(AdminRefundRequestSerializer(_queryset().get(pk=refund.pk)).data)
+
+
+class AdminRefundRequestProcessView(generics.GenericAPIView):
+    serializer_class = RefundProcessSerializer
+    permission_classes = (IsAdmin,)
+
+    @extend_schema(
+        tags=["orders"],
+        summary="Record that a refund was paid back (admin)",
+        description=(
+            "Only for an APPROVED refund request. Pay the customer from the "
+            "gateway's dashboard first, then send the gateway's reference "
+            "here. The request becomes PROCESSED and the vendor's share is "
+            "taken from their wallet, which can go negative. The reference "
+            "must be new."
+        ),
+        request=RefundProcessSerializer,
+        responses={200: AdminRefundRequestSerializer},
+    )
+    def post(self, request, pk):
+        serializer = RefundProcessSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        refund = process_refund_request(
+            pk, request.user, serializer.validated_data["gateway_reference"]
+        )
         return Response(AdminRefundRequestSerializer(_queryset().get(pk=refund.pk)).data)

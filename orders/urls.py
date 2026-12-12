@@ -5,6 +5,7 @@ from .refund_admin_views import (
     AdminRefundRequestApproveView,
     AdminRefundRequestDetailView,
     AdminRefundRequestListView,
+    AdminRefundRequestProcessView,
     AdminRefundRequestRejectView,
 )
 from .refund_views import (
@@ -59,6 +60,11 @@ urlpatterns = [
         "admin/refund-requests/<int:pk>/reject/",
         AdminRefundRequestRejectView.as_view(),
         name="admin-refund-request-reject",
+    ),
+    path(
+        "admin/refund-requests/<int:pk>/process/",
+        AdminRefundRequestProcessView.as_view(),
+        name="admin-refund-request-process",
     ),
     path("vendor/", VendorOrderListView.as_view(), name="vendor-order-list"),
     path(

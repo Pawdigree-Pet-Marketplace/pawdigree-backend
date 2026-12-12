@@ -58,3 +58,32 @@ def notify_rejected(refund):
         f"was not approved: {refund.rejection_reason}"
     )
     _tell_customer(refund, T.REFUND_REQUEST_REJECTED, message, "rejected")
+
+
+def notify_processed(refund, deduction):
+    customer_message = (
+        f"Your refund of {_money(refund)} on {_order_label(refund)} has been "
+        f"paid back to you. Reference: {refund.gateway_reference}."
+    )
+    _tell_customer(
+        refund, T.REFUND_REQUEST_PROCESSED, customer_message, "processed"
+    )
+
+    business = refund.vendor_order.business
+    vendor = business.vendor
+    vendor_message = (
+        f"A refund of {_money(refund)} on {_order_label(refund)} was paid back "
+        f"to the customer. {settings.PAYMENT_CURRENCY} {deduction:,.0f} was "
+        "taken from your wallet."
+    )
+    after_commit(
+        lambda: create_notification(
+            vendor,
+            T.REFUND_REQUEST_PROCESSED,
+            vendor_message,
+            reference_type="refund_request",
+            reference_id=refund.pk,
+            business=business,
+            event_key=f"refund_request:{refund.pk}:processed",
+        )
+    )
