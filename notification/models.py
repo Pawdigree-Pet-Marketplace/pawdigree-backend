@@ -41,6 +41,11 @@ class Notification(models.Model):
         SUPPORT_MESSAGE = "SUPPORT_MESSAGE", "Support message"
         SUPPORT_ASSIGNED = "SUPPORT_ASSIGNED", "Support request assigned"
         SUPPORT_STATUS = "SUPPORT_STATUS", "Support request status updated"
+        # Wallet withdrawals
+        WITHDRAWAL_REQUESTED = "WITHDRAWAL_REQUESTED", "Withdrawal requested"
+        WITHDRAWAL_APPROVED = "WITHDRAWAL_APPROVED", "Withdrawal approved"
+        WITHDRAWAL_REJECTED = "WITHDRAWAL_REJECTED", "Withdrawal rejected"
+        WITHDRAWAL_PAID = "WITHDRAWAL_PAID", "Withdrawal paid"
 
     notification_id = models.AutoField(primary_key=True)
     user = models.ForeignKey(

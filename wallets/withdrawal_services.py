@@ -9,6 +9,7 @@ from audit.services import record as record_audit
 
 from .models import PayoutMethod, WalletEntry, WalletSettings, Withdrawal
 from .services import wallet_balances
+from .withdrawal_notifications import notify_requested
 
 OPEN_STATUSES = (Withdrawal.Status.REQUESTED, Withdrawal.Status.APPROVED)
 
@@ -91,4 +92,5 @@ def request_withdrawal(vendor, business, amount, payout_method=None):
             target=withdrawal,
             details={"amount": str(amount), "business": str(business.pk)},
         )
+        notify_requested(withdrawal)
     return withdrawal
