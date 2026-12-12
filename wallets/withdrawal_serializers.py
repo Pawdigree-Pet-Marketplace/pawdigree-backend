@@ -39,6 +39,9 @@ class WithdrawalSerializer(serializers.ModelSerializer):
             "payout_provider",
             "payout_account_name",
             "masked_account",
+            "rejection_reason",
+            "transfer_reference",
+            "paid_at",
             "created_at",
             "updated_at",
         )
