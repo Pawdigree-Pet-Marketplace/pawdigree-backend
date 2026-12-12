@@ -129,3 +129,12 @@ class AdminWithdrawalEndpointTests(APITestCase):
         for name in ("admin-withdrawal-approve", "admin-withdrawal-detail"):
             method = self.client.get if name.endswith("detail") else self.client.post
             self.assertEqual(method(self.url(name, 999999)).status_code, 404)
+
+    def test_system_admin_can_review_too(self):
+        system_admin = make_user("endpoint_system_admin", User.Role.SYSTEM_ADMIN)
+        self.client.force_authenticate(system_admin)
+        listing = self.client.get(reverse("admin-withdrawal-list"))
+        self.assertEqual(listing.status_code, 200)
+        response = self.client.post(self.url("admin-withdrawal-approve"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["reviewed_by_email"], system_admin.email)
