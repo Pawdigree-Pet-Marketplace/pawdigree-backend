@@ -100,11 +100,19 @@ def wallet_balances(vendor, business=None):
     available: everything released, minus refunds and withdrawals. It can be
     negative.
     total_earned, gross_sales, commission_paid: earnings that were not voided.
-    withdrawn: money already taken out.
+    withdrawn: money already paid out (paid withdrawals).
+    reserved: money held by withdrawal requests that are not paid yet.
     """
     types = WalletEntry.Type
     statuses = WalletEntry.Status
     kept_earning = Q(entry_type=types.EARNING) & ~Q(status=statuses.VOIDED)
+    # Rows without a withdrawal link are older ledger rows: money already out.
+    paid_out = Q(entry_type=types.WITHDRAWAL) & (
+        Q(withdrawal__isnull=True) | Q(withdrawal__status="PAID")
+    )
+    held = Q(entry_type=types.WITHDRAWAL) & Q(
+        withdrawal__status__in=("REQUESTED", "APPROVED")
+    )
 
     totals = wallet_entries(vendor, business).aggregate(
         pending=Sum(
@@ -115,11 +123,13 @@ def wallet_balances(vendor, business=None):
         total_earned=Sum("net_amount", filter=kept_earning),
         gross_sales=Sum("gross_amount", filter=kept_earning),
         commission_paid=Sum("commission_amount", filter=kept_earning),
-        withdrawn=Sum("net_amount", filter=Q(entry_type=types.WITHDRAWAL)),
+        withdrawn=Sum("net_amount", filter=paid_out),
+        reserved=Sum("net_amount", filter=held),
     )
     balances = {name: value or ZERO for name, value in totals.items()}
-    # Withdrawals are stored as negative rows; show the amount taken out.
+    # Withdrawals are stored as negative rows; show the amounts as positives.
     balances["withdrawn"] = -balances["withdrawn"]
+    balances["reserved"] = -balances["reserved"]
     return balances
 
 

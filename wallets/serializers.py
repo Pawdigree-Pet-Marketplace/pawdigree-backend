@@ -25,6 +25,7 @@ class WalletBalanceSerializer(serializers.Serializer):
     gross_sales = serializers.DecimalField(max_digits=14, decimal_places=2)
     commission_paid = serializers.DecimalField(max_digits=14, decimal_places=2)
     withdrawn = serializers.DecimalField(max_digits=14, decimal_places=2)
+    reserved = serializers.DecimalField(max_digits=14, decimal_places=2)
 
 
 class WalletEntrySerializer(serializers.ModelSerializer):
