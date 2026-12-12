@@ -21,6 +21,7 @@ from .serializers import (
     BusinessDecisionHistorySerializer,
     BusinessDecisionInputSerializer,
     BusinessSerializer,
+    BusinessStatusSerializer,
     BusinessVerificationStatusSerializer,
     BusinessWriteSerializer,
     CategoryRequestSerializer,
@@ -43,6 +44,52 @@ class BusinessListCreateView(generics.ListCreateAPIView):
 
     def perform_create(self, serializer):
         serializer.save(vendor=self.request.user)
+
+
+
+@extend_schema(
+    tags=["businesses"],
+    summary="Activate or deactivate your business",
+    request=BusinessStatusSerializer,
+    responses=BusinessStatusSerializer,
+    description=(
+        "Vendors can activate or deactivate their own businesses. "
+        "Only approved businesses can be activated."
+    ),
+)
+class VendorBusinessStatusView(generics.GenericAPIView):
+    serializer_class = BusinessStatusSerializer
+    permission_classes = (IsVendor,)
+
+    @transaction.atomic
+    def patch(self, request, pk):
+        business = get_object_or_404(
+            Business.objects.select_for_update(),
+            pk=pk,
+            vendor=request.user,
+        )
+
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        is_active = serializer.validated_data["is_active"]
+
+        if (
+            is_active
+            and business.verification_status
+            != Business.VerificationStatus.APPROVED
+        ):
+            raise serializers.ValidationError({
+                "is_active": "Only approved businesses can be activated."
+            })
+
+        business.is_active = is_active
+        business.save(update_fields=["is_active", "updated_at"])
+
+        return Response(
+            self.get_serializer(business).data,
+            status=status.HTTP_200_OK,
+        )
 
 
 def public_businesses():
@@ -485,6 +532,69 @@ class AdminBusinessDetailView(generics.RetrieveAPIView):
     
     
     
+
+
+@extend_schema(
+    tags=["businesses"],
+    summary="Activate or deactivate a business (administrators)",
+    request=BusinessStatusSerializer,
+    responses=BusinessStatusSerializer,
+    description=(
+        "Administrators can activate or deactivate an individual business. "
+        "Only approved businesses can be activated. This does not change "
+        "the business verification status."
+    ),
+)
+class AdminBusinessStatusView(generics.GenericAPIView):
+    serializer_class = BusinessStatusSerializer
+    permission_classes = (IsAdmin,)
+
+    @transaction.atomic
+    def patch(self, request, pk):
+        business = get_object_or_404(
+            Business.objects.select_for_update(),
+            pk=pk,
+        )
+
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        new_status = serializer.validated_data["is_active"]
+
+        if (
+            new_status
+            and business.verification_status
+            != Business.VerificationStatus.APPROVED
+        ):
+            raise serializers.ValidationError({
+                "is_active": "Only approved businesses can be activated."
+            })
+
+        previous_status = business.is_active
+
+        business.is_active = new_status
+        business.save(update_fields=["is_active", "updated_at"])
+
+        if previous_status != new_status:
+            record_audit(
+                actor=request.user,
+                action=(
+                    "business.activated"
+                    if new_status
+                    else "business.deactivated"
+                ),
+                target=business,
+                details={
+                    "previous_is_active": previous_status,
+                    "new_is_active": new_status,
+                },
+            )
+
+        return Response(
+            self.get_serializer(business).data,
+            status=status.HTTP_200_OK,
+        )
+
 
 @extend_schema(
     tags=["businesses"],
