@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import PayoutMethod, WalletEntry, WalletSettings
+from .models import PayoutMethod, WalletEntry, WalletSettings, Withdrawal
 
 
 @admin.register(WalletEntry)
@@ -25,7 +25,9 @@ class WalletEntryAdmin(admin.ModelAdmin):
 
 @admin.register(WalletSettings)
 class WalletSettingsAdmin(admin.ModelAdmin):
-    list_display = ("commission_percent", "hold_days", "updated_at")
+    list_display = (
+        "commission_percent", "hold_days", "min_withdrawal_amount", "updated_at",
+    )
 
     def has_add_permission(self, request):
         return not WalletSettings.objects.exists()
@@ -48,6 +50,30 @@ class PayoutMethodAdmin(admin.ModelAdmin):
             field.name
             for field in self.model._meta.fields
             if field.name != "account_number_encrypted"
+        ]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(Withdrawal)
+class WithdrawalAdmin(admin.ModelAdmin):
+    list_display = (
+        "created_at", "vendor", "business", "amount", "currency", "status",
+        "payout_provider", "masked_account",
+    )
+    list_filter = ("status", "payout_kind")
+    search_fields = ("vendor__email", "business__name", "payout_account_name")
+    exclude = ("payout_account_encrypted",)
+
+    def get_readonly_fields(self, request, obj=None):
+        return [
+            field.name
+            for field in self.model._meta.fields
+            if field.name != "payout_account_encrypted"
         ]
 
     def has_add_permission(self, request):

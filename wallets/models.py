@@ -32,6 +32,14 @@ class WalletSettings(TimeStampedModel):
         ),
     )
 
+    min_withdrawal_amount = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        default=Decimal("50000.00"),
+        validators=[MinValueValidator(Decimal("0.00"))],
+        help_text="Smallest amount a vendor can withdraw in one request.",
+    )
+
     class Meta:
         verbose_name_plural = "wallet settings"
 
@@ -94,6 +102,14 @@ class WalletEntry(TimeStampedModel):
         on_delete=models.PROTECT,
         related_name="wallet_entries",
     )
+    # The withdrawal this row reserves money for, on withdrawal rows only.
+    withdrawal = models.ForeignKey(
+        "wallets.Withdrawal",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="wallet_entries",
+    )
     entry_type = models.CharField(max_length=20, choices=Type.choices)
     status = models.CharField(
         max_length=10,
@@ -128,6 +144,11 @@ class WalletEntry(TimeStampedModel):
                 condition=~Q(entry_type="EARNING")
                 | Q(net_amount=F("gross_amount") - F("commission_amount")),
                 name="earning_net_is_gross_minus_commission",
+            ),
+            models.UniqueConstraint(
+                fields=["withdrawal"],
+                condition=Q(entry_type="WITHDRAWAL", net_amount__lt=0),
+                name="one_reservation_per_withdrawal",
             ),
         )
 
@@ -184,3 +205,75 @@ class PayoutMethod(TimeStampedModel):
 
     def __str__(self):
         return f"{self.provider} {self.masked_account}"
+
+
+class Withdrawal(TimeStampedModel):
+    """A vendor's request to be paid out from one business's wallet.
+
+    The money is reserved by a negative ledger row when the request is made.
+    The payout details are copied here, still encrypted, so deleting a saved
+    payout method never changes a payout that was already requested.
+    """
+
+    class Status(models.TextChoices):
+        REQUESTED = "REQUESTED", "Requested"
+        APPROVED = "APPROVED", "Approved"
+        REJECTED = "REJECTED", "Rejected"
+        PAID = "PAID", "Paid"
+
+    vendor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="withdrawals",
+    )
+    business = models.ForeignKey(
+        "businesses.Business",
+        on_delete=models.PROTECT,
+        related_name="withdrawals",
+    )
+    amount = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    currency = models.CharField(max_length=10)
+    status = models.CharField(
+        max_length=10,
+        choices=Status.choices,
+        default=Status.REQUESTED,
+    )
+    payout_method = models.ForeignKey(
+        PayoutMethod,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="withdrawals",
+    )
+    payout_kind = models.CharField(max_length=15, choices=PayoutMethod.Kind.choices)
+    payout_provider = models.CharField(max_length=100)
+    payout_account_name = models.CharField(max_length=120)
+    payout_account_encrypted = models.TextField()
+    payout_last_digits = models.CharField(max_length=4)
+
+    class Meta:
+        ordering = ("-created_at", "-id")
+        indexes = (models.Index(fields=["vendor", "status"]),)
+        constraints = (
+            models.UniqueConstraint(
+                fields=["business"],
+                condition=Q(status__in=("REQUESTED", "APPROVED")),
+                name="one_open_withdrawal_per_business",
+            ),
+        )
+
+    @property
+    def account_number(self):
+        """The full number. Only for admin payout screens, never for vendor responses."""
+        return decrypt(self.payout_account_encrypted)
+
+    @property
+    def masked_account(self):
+        return f"****{self.payout_last_digits}"
+
+    def __str__(self):
+        return f"Withdrawal #{self.pk} {self.amount} ({self.status})"

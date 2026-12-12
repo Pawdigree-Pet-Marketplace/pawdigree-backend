@@ -2,6 +2,7 @@ from django.urls import path
 
 from .payout_views import PayoutMethodDetailView, PayoutMethodListCreateView
 from .views import VendorWalletTransactionListView, VendorWalletView
+from .withdrawal_views import WithdrawalDetailView, WithdrawalListCreateView
 
 urlpatterns = [
     path("", VendorWalletView.as_view(), name="vendor-wallet"),
@@ -19,5 +20,15 @@ urlpatterns = [
         "payout-methods/<int:pk>/",
         PayoutMethodDetailView.as_view(),
         name="vendor-payout-method-detail",
+    ),
+    path(
+        "withdrawals/",
+        WithdrawalListCreateView.as_view(),
+        name="vendor-withdrawals",
+    ),
+    path(
+        "withdrawals/<int:pk>/",
+        WithdrawalDetailView.as_view(),
+        name="vendor-withdrawal-detail",
     ),
 ]
