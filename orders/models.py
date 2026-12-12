@@ -228,3 +228,102 @@ class VendorOrderStatusEvent(TimeStampedModel):
 
     def __str__(self):
         return f"{self.vendor_order_id}: {self.from_status or '-'} -> {self.to_status}"
+
+
+class RefundSettings(TimeStampedModel):
+    """The rules for refund requests after delivery. One row, edited in admin."""
+
+    return_window_days = models.PositiveSmallIntegerField(
+        default=7,
+        help_text=(
+            "Days after delivery that a customer can ask for a refund. "
+            "0 turns refund requests off. Placeholder until the policy is set."
+        ),
+    )
+    allow_pet_refunds = models.BooleanField(
+        default=False,
+        help_text=(
+            "Let customers ask for a refund on an order that contains a pet. "
+            "Placeholder until the policy is set."
+        ),
+    )
+
+    class Meta:
+        verbose_name_plural = "refund settings"
+
+    def save(self, *args, **kwargs):
+        # Always the one row. Keep its creation time when it already exists.
+        self.pk = 1
+        created_at = (
+            RefundSettings.objects.filter(pk=1)
+            .values_list("created_at", flat=True)
+            .first()
+        )
+        if created_at:
+            self.created_at = created_at
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def load(cls):
+        row, _ = cls.objects.get_or_create(pk=1)
+        return row
+
+    def __str__(self):
+        return "Refund settings"
+
+
+class RefundRequest(TimeStampedModel):
+    """A customer's request for money back on a delivered vendor order.
+
+    A request moves no money. Only a refund that has been paid back and
+    recorded (PROCESSED) changes the vendor's wallet.
+    """
+
+    class Reason(models.TextChoices):
+        DAMAGED = "DAMAGED", "Damaged"
+        WRONG_ITEM = "WRONG_ITEM", "Wrong item"
+        DEFECTIVE = "DEFECTIVE", "Defective"
+        OTHER = "OTHER", "Other"
+
+    class Status(models.TextChoices):
+        REQUESTED = "REQUESTED", "Requested"
+        APPROVED = "APPROVED", "Approved"
+        REJECTED = "REJECTED", "Rejected"
+        PROCESSED = "PROCESSED", "Processed"
+
+    vendor_order = models.ForeignKey(
+        VendorOrder,
+        on_delete=models.PROTECT,
+        related_name="refund_requests",
+    )
+    customer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="refund_requests",
+    )
+    reason = models.CharField(max_length=12, choices=Reason.choices)
+    description = models.TextField()
+    amount = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    status = models.CharField(
+        max_length=10,
+        choices=Status.choices,
+        default=Status.REQUESTED,
+    )
+
+    class Meta:
+        ordering = ("-created_at", "-id")
+        indexes = (models.Index(fields=["customer", "status"]),)
+        constraints = (
+            models.UniqueConstraint(
+                fields=["vendor_order"],
+                condition=Q(status__in=("REQUESTED", "APPROVED")),
+                name="one_open_refund_request_per_vendor_order",
+            ),
+        )
+
+    def __str__(self):
+        return f"Refund request #{self.pk} {self.amount} ({self.status})"
