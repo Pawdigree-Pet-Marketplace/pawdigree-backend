@@ -50,6 +50,7 @@ class WalletEntrySerializer(serializers.ModelSerializer):
             "description",
             "order_id",
             "vendor_order",
+            "withdrawal",
             "available_at",
             "release_at",
             "created_at",
