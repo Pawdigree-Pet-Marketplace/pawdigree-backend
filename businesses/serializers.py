@@ -497,3 +497,11 @@ class BusinessDecisionHistorySerializer(serializers.ModelSerializer):
             "created_at",
         )
         read_only_fields = fields
+
+
+class BusinessStatusSerializer(serializers.ModelSerializer):
+    """Validates activation and deactivation requests."""
+
+    class Meta:
+        model = Business
+        fields = ("is_active",)
