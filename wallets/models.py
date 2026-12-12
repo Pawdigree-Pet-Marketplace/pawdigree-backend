@@ -254,6 +254,17 @@ class Withdrawal(TimeStampedModel):
     payout_account_name = models.CharField(max_length=120)
     payout_account_encrypted = models.TextField()
     payout_last_digits = models.CharField(max_length=4)
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="reviewed_withdrawals",
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    rejection_reason = models.TextField(blank=True)
+    transfer_reference = models.CharField(max_length=100, blank=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ("-created_at", "-id")
