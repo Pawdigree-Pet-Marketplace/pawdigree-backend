@@ -15,6 +15,7 @@ urlpatterns = [
     path('api/auth/', include('accounts.urls')),
     path('api/admin/', include('accounts.admin_urls')),
     path('api/admin/support/', include('support.admin_urls')),
+    path('api/admin/wallet/', include('wallets.admin_urls')),
     path('api/businesses/', include('businesses.urls')),
     path('api/categories/', include('categories.urls')),
     path('api/products/', include('products.urls')),
