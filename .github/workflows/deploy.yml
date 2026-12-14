@@ -37,9 +37,12 @@ jobs:
           DEPLOY_HOST: ${{ secrets.SERVER_HOST }}
           DEPLOY_USER: ${{ secrets.SERVER_USER }}
         run: |
+
           if [ "$GITHUB_REF_NAME" = "main" ]; then ENVNAME=prod; else ENVNAME=staging; fi
+
           mkdir -p ~/.ssh
           echo "$SSH_KEY" > ~/.ssh/id_deploy
           chmod 600 ~/.ssh/id_deploy
           ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
+
           ssh -i ~/.ssh/id_deploy "$DEPLOY_USER@$DEPLOY_HOST" "./docker-deploy.sh $ENVNAME backend"
