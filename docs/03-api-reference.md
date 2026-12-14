@@ -9,7 +9,7 @@ This is an index of all 261 endpoints, grouped by area. For request and response
 3. Access tokens last 15 minutes. Use the refresh endpoint to get a new one; refresh tokens last 7 days and rotate each time they are used.
 4. Guests use the cart with the `X-Cart-Token` header.
 
-The **Auth** column means: *Public* needs no token, *Optional token* works with or without one, *Bearer token* needs a valid token. The **Who can call it** column lists the roles the endpoint accepts, read from the view's permission classes. *Admin* endpoints also accept System Admin, and Django superusers pass the admin checks. Where an endpoint treats reading and writing differently, the column describes the method shown in that row.
+The **Auth** column means: *Public* needs no token, *Optional token* works with or without one, *Bearer token* needs a valid token. The **Who can call it** column lists the roles the endpoint accepts, read from the view's permission classes. *Admin* endpoints also accept System Admin, and a Django superuser passes the `IsAdmin` check but not the checks that read the role directly (see `02-auth-and-roles.md`). Where an endpoint treats reading and writing differently, the column describes the method shown in that row.
 
 ## Areas
 

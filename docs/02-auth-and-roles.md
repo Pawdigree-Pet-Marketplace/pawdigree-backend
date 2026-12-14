@@ -80,11 +80,29 @@ Each role signs in at its own endpoint. All of them return an access token and a
 | Admin or System Admin | `POST /api/auth/login/admin/` |
 
 - Google sign-in takes a Google ID token and verifies it.
-- When a customer's email still needs to be verified, customer login returns the verification step instead of tokens.
+- When a customer's email still needs to be verified, customer login returns a verification step instead of tokens (see *Email verification* below).
 - The administrator login response includes the account's `role`, so the admin portal can tell an Admin from a System Admin.
 - Login and Google sign-in are limited to 10 requests per minute (section 9).
 
 Send the access token on protected requests: `Authorization: Bearer <access token>`.
+
+### Email verification
+
+The one-time code is emailed at first login. The login response gives the client a `verification_token`, and the client sends it back with the code:
+
+```json
+POST /api/auth/verify-email/
+{ "verification_token": "<from the login response>", "code": "<emailed code>" }
+```
+
+On success the email is marked verified and the response contains `access` and `refresh` tokens. The code is valid for 10 minutes. The endpoint is public: the verification token is the credential.
+
+| Problem | Response |
+|---|---|
+| Token invalid or expired | 400, error on `verification_token`: "Your session has expired. Please log in again." |
+| Code wrong or expired | 400, error on `code`: "Invalid or expired verification code." |
+
+`POST /api/auth/verify-email/resend/` takes the same `verification_token` and emails a new code, replacing the current one. A new code can be requested once every 60 seconds, and the endpoint is also limited to 5 requests per minute (section 9).
 
 Other account endpoints under `/api/auth/`:
 
@@ -112,7 +130,16 @@ POST /api/auth/token/refresh/
 { "refresh": "<refresh token>" }
 ```
 
-A revoked refresh token is refused with 401. `POST /api/auth/logout/` needs a valid token and returns "Successfully logged out."
+The 30-day limit works like this: the login time is stored inside the refresh token (the `session_started` claim) and is copied to every new token when it rotates. When a refresh token is used more than 30 days after the login, the refresh is refused with 401 ("Your session has ended. Please log in again.") and the user has to sign in again. A revoked, expired or already-used refresh token is also refused with 401.
+
+To log out, send the refresh token you want to end:
+
+```json
+POST /api/auth/logout/
+{ "refresh": "<refresh token>" }
+```
+
+The caller must be logged in. The refresh token is blacklisted and the response is "Successfully logged out." An invalid or expired refresh token returns 400 ("Invalid or expired refresh token."). Logging out ends that one session only: the access token already issued stays valid until it expires (15 minutes).
 
 ## 6. Account status
 
