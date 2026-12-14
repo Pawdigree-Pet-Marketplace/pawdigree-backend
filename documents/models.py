@@ -7,6 +7,15 @@ from django.db import models
 from common.models import TimeStampedModel
 from .storage import PrivateDocumentStorage
 
+from pathlib import Path
+
+CONTENT_TYPES = {
+    ".pdf": "application/pdf",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+}
+
 
 private_document_storage = PrivateDocumentStorage()
 
@@ -80,6 +89,7 @@ class BusinessDocument(TimeStampedModel):
         storage=private_document_storage,
         upload_to=private_document_upload_path,
     )
+    original_filename = models.CharField(max_length=255, blank=True)
 
     class Meta:
         ordering = ("-created_at",)
@@ -90,7 +100,34 @@ class BusinessDocument(TimeStampedModel):
                 name="unique_business_document_replacement",
             ),
         ]
+        
+    @property
+    def stored_extension(self):
+        return Path(self.file.name or "").suffix.lower()
 
+    @property
+    def display_filename(self):
+        """The name the vendor uploaded, or a readable one for older rows."""
+        return (
+            self.original_filename
+            or f"{self.get_document_type_display()}{self.stored_extension}"
+        )
+
+    @property
+    def content_type(self):
+        return CONTENT_TYPES.get(self.stored_extension, "application/octet-stream")
+    
+    @property
+    def can_be_replaced(self):
+        """Whether the vendor may swap this file for a new one."""
+        from businesses.models import Business  # avoids a circular import
+
+        if self.review_status == self.ReviewStatus.CHANGES_REQUESTED:
+            return True
+        return (
+            self.review_status == self.ReviewStatus.PENDING
+            and self.business.verification_status == Business.VerificationStatus.DRAFT
+        )
     def __str__(self):
         return f"{self.document_type} — {self.business.name}"
 

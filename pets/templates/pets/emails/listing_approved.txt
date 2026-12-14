@@ -1,0 +1,20 @@
+Hi @{{ vendor.username }},
+
+Good news! Your pet listing {{ pet_name }} has been approved and is now live on Pawdigree. We're excited to help more pet lovers discover your listing!
+
+You can visit your vendor dashboard to view and manage your listing.
+
+[Visit Vendor Dashboard]
+{{ dashboard_url }}
+
+A little tip!
+
+Keep your listing details and photos up to date to help your pet make a wonderful first impression.
+
+Thank you for being part of Pawdigree!
+
+Warm regards,
+
+The Pawdigree Team
+
+Everything Pets, All in One Place.

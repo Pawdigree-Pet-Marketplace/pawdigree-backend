@@ -22,6 +22,8 @@ from .notifications import (
     notify_refund_confirmed, notify_status_changed,
 )
 
+from wallets.services import credit_order_earnings, settle_vendor_order_earning
+
 from .models import Order, OrderItem, VendorOrder, VendorOrderStatusEvent
 
 TWO_PLACES = Decimal("0.01")
@@ -308,6 +310,7 @@ def mark_paid(order_id):
             status=VendorOrder.Status.PAID,
             updated_at=timezone.now(),
         )
+        credit_order_earnings(order)
 
         # Remove only what was bought. Anything the customer added to the
         # cart after checkout stays.
@@ -428,6 +431,7 @@ def change_status(vendor_order_id, new_status, actor, reason=""):
             to_status=new_status,
             changed_by=actor,
         )
+        settle_vendor_order_earning(vendor_order, new_status)
 
         # Vendors updating their own orders is routine and stays out of the
         # log; changes made by an administrator, and every cancellation of a

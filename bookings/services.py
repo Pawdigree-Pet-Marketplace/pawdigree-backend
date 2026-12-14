@@ -41,6 +41,7 @@ def create_booking(customer, service, start_at, notes="", pet=None):
             booking = Booking.objects.create(
                 customer=customer, service=service, start_at=start_at,
                 end_at=start_at + timedelta(minutes=service.duration), notes=notes,
+                price=service.price,
                 **(pet or {}),
             )
             after_commit(lambda: notify_booking_created(booking.pk))

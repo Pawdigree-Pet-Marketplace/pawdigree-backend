@@ -53,16 +53,16 @@ class ConversationSerializer(serializers.ModelSerializer):
         )
         read_only_fields = fields
 
-    def get_customer_name(self, obj):
+    def get_customer_name(self, obj) -> str:
         return safe_display_name(obj.customer)
 
-    def get_last_message_preview(self, obj):
+    def get_last_message_preview(self, obj) -> str | None:
         if hasattr(obj, "_last_message_preview"):
             return obj._last_message_preview
         message = obj.messages.order_by("-created_at", "-message_id").first()
         return message.body if message else None
 
-    def get_unread_count(self, obj):
+    def get_unread_count(self, obj) -> int:
         if hasattr(obj, "_unread_count"):
             return obj._unread_count
         request = self.context.get("request")

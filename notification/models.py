@@ -36,6 +36,27 @@ class Notification(models.Model):
         # General customer/vendor messaging
         CONVERSATION_NEW = "CONVERSATION_NEW", "New conversation"
         CONVERSATION_MESSAGE = "CONVERSATION_MESSAGE", "New conversation message"
+        # Support
+        SUPPORT_REQUEST_NEW = "SUPPORT_REQUEST_NEW", "New support request"
+        SUPPORT_MESSAGE = "SUPPORT_MESSAGE", "Support message"
+        SUPPORT_ASSIGNED = "SUPPORT_ASSIGNED", "Support request assigned"
+        SUPPORT_STATUS = "SUPPORT_STATUS", "Support request status updated"
+        # Wallet withdrawals
+        WITHDRAWAL_REQUESTED = "WITHDRAWAL_REQUESTED", "Withdrawal requested"
+        WITHDRAWAL_APPROVED = "WITHDRAWAL_APPROVED", "Withdrawal approved"
+        WITHDRAWAL_REJECTED = "WITHDRAWAL_REJECTED", "Withdrawal rejected"
+        WITHDRAWAL_PAID = "WITHDRAWAL_PAID", "Withdrawal paid"
+        # Refund requests after delivery
+        REFUND_REQUEST_NEW = "REFUND_REQUEST_NEW", "Refund request"
+        REFUND_REQUEST_APPROVED = (
+            "REFUND_REQUEST_APPROVED",
+            "Refund request approved",
+        )
+        REFUND_REQUEST_REJECTED = (
+            "REFUND_REQUEST_REJECTED",
+            "Refund request rejected",
+        )
+        REFUND_REQUEST_PROCESSED = "REFUND_REQUEST_PROCESSED", "Refund paid back"
 
     notification_id = models.AutoField(primary_key=True)
     user = models.ForeignKey(

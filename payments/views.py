@@ -1,5 +1,5 @@
 from django.conf import settings
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import OpenApiResponse, extend_schema, inline_serializer
 from rest_framework import generics, serializers, status
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.pagination import PageNumberPagination
@@ -11,11 +11,12 @@ from common.permissions import IsAdmin, IsCustomer, IsVendor
 
 from .gateways import GatewayError, GatewayEvent, get_gateway
 from .methods import PAYMENT_METHODS, POWERED_BY, list_methods
-from .models import Payment
+from .models import Payment, SavedPaymentPreference
 from .serializers import (
     AdminPaymentFilterSerializer,
     AdminPaymentSerializer,
     PaymentSerializer,
+    SavedPaymentPreferenceSerializer,
     StartPaymentSerializer,
     VendorPaymentSerializer,
 )
@@ -29,6 +30,18 @@ from .services import (
 )
 
 
+@extend_schema(
+    tags=["payments"],
+    summary="Payment methods a customer can choose",
+    responses=inline_serializer(
+        name="PaymentMethodsResponse",
+        fields={
+            "methods": serializers.ListField(child=serializers.DictField()),
+            "powered_by": serializers.CharField(),
+            "currency": serializers.CharField(),
+        },
+    ),
+)
 class PaymentMethodListView(APIView):
     """The payment methods a customer can choose from."""
 
@@ -42,6 +55,14 @@ class PaymentMethodListView(APIView):
                 "currency": settings.PAYMENT_CURRENCY,
             }
         )
+
+
+@extend_schema(
+    tags=["payments"],
+    summary="Start paying for an order",
+    request=StartPaymentSerializer,
+    responses={201: PaymentSerializer},
+)
 class StartPaymentView(APIView):
     """Start paying for an order. Returns the link to send the customer to."""
 
@@ -75,6 +96,16 @@ class PaymentStatusView(generics.RetrieveAPIView):
         )
 
 
+@extend_schema(
+    tags=["payments"],
+    summary="Payment gateway webhook (called by the gateway, not the frontend)",
+    request=None,
+    responses={
+        200: OpenApiResponse(description="Acknowledgement in the format the gateway expects."),
+        400: OpenApiResponse(description="The webhook could not be read."),
+        404: OpenApiResponse(description="No payment matches the event."),
+    },
+)
 class PaymentWebhookView(APIView):
     """Called by the gateway, not by the frontend."""
 
@@ -103,6 +134,13 @@ class SandboxPaymentSimulationSerializer(serializers.Serializer):
     result = serializers.ChoiceField(choices=("success", "failed"))
 
 
+@extend_schema(
+    tags=["payments"],
+    summary="Simulate a sandbox payment result (development only)",
+    description="Only works when DEBUG is on and the sandbox gateway is active. Otherwise it returns 404.",
+    request=SandboxPaymentSimulationSerializer,
+    responses={200: PaymentSerializer},
+)
 class SandboxPaymentSimulationView(APIView):
     """Simulate a sandbox result for the customer who owns the payment.
 
@@ -159,8 +197,42 @@ class SandboxPaymentSimulationView(APIView):
         payment = process_gateway_event(event)
 
         return Response(PaymentSerializer(payment).data)
-    
-    
+
+
+class SavedPaymentPreferenceListCreateView(generics.ListCreateAPIView):
+    """List and create the authenticated customer's saved payment preference."""
+
+    serializer_class = SavedPaymentPreferenceSerializer
+    permission_classes = (IsAuthenticated, IsCustomer)
+
+    def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return SavedPaymentPreference.objects.none()
+        return SavedPaymentPreference.objects.filter(customer=self.request.user)
+
+    def perform_create(self, serializer):
+        """Save or update the single preference for this customer."""
+        instance, _created = SavedPaymentPreference.objects.update_or_create(
+            customer=self.request.user,
+            defaults=serializer.validated_data,
+        )
+        serializer.instance = instance
+
+
+class SavedPaymentPreferenceRetrieveUpdateDestroyView(
+    generics.RetrieveUpdateDestroyAPIView
+):
+    """Retrieve, update, or delete the authenticated customer's saved preference."""
+
+    serializer_class = SavedPaymentPreferenceSerializer
+    permission_classes = (IsAuthenticated, IsCustomer)
+
+    def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return SavedPaymentPreference.objects.none()
+        return SavedPaymentPreference.objects.filter(customer=self.request.user)
+
+
 class PaymentPagination(PageNumberPagination):
     page_size = 20
     page_size_query_param = "page_size"

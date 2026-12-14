@@ -4,6 +4,8 @@ from django.db import models
 from common.models import TimeStampedModel
 from orders.models import Order
 
+from .methods import PAYMENT_METHODS
+
 
 class Payment(TimeStampedModel):
     """The single payment made for one order."""
@@ -64,3 +66,41 @@ class PaymentRefund(TimeStampedModel):
 
     def __str__(self):
         return f"Refund {self.gateway_reference} for payment {self.payment_id}"
+
+
+class SavedPaymentPreference(TimeStampedModel):
+    """A customer's saved mobile money payment preference.
+
+    One preference per customer. Stores only the provider and normalized
+    phone number. PINs and card details are never stored.
+    """
+
+    class Provider(models.TextChoices):
+        AIRTEL_MONEY = "airtel_money", "Airtel Money"
+        MTN_MOMO = "mtn_momo", "MTN Mobile Money"
+
+    customer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="saved_payment_preferences",
+        limit_choices_to={"role": "CUSTOMER"},
+    )
+    provider = models.CharField(
+        max_length=30,
+        choices=Provider.choices,
+    )
+    phone_number = models.CharField(
+        max_length=20,
+        help_text="Normalized Ugandan mobile number (07XXXXXXXX).",
+    )
+
+    class Meta:
+        constraints = (
+            models.UniqueConstraint(
+                fields=("customer",),
+                name="one_saved_payment_preference_per_customer",
+            ),
+        )
+
+    def __str__(self):
+        return f"{self.customer} - {self.get_provider_display()} ({self.phone_number})"

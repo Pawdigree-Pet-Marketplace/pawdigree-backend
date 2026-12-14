@@ -1,0 +1,20 @@
+Hi {{ customer_name }},
+
+We have some lovely news!
+
+Your adoption request for {{ pet_name }} has been approved by the vendor.
+
+[View Adoption Request]
+{% autoescape off %}{{ request_url }}{% endautoescape %}
+
+A lovely next step!
+
+You can sign in to your Pawdigree account to view your adoption request details and any further information provided by the vendor.
+
+We hope this is the beginning of a wonderful journey together!
+
+Thank you for choosing Pawdigree.
+
+The Pawdigree Team
+
+Everything Pets, All in One Place.

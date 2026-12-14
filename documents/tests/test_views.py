@@ -374,7 +374,31 @@ class TestBusinessDocumentDownload:
 
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
-    def test_vendor_cannot_download_document(
+    def test_vendor_can_download_own_document( self, api_client, vendor, vendor_business, settings, tmp_path):
+        settings.MEDIA_ROOT = tmp_path
+        document = BusinessDocument.objects.create(
+            business=vendor_business,
+            uploaded_by=vendor,
+            document_type="REGISTRATION",
+            file=make_document(),
+            original_filename="registration.pdf",
+        )
+        api_client.force_authenticate(user=vendor)
+
+        response = api_client.get(
+            reverse(
+                "business-document-download",
+                kwargs={"document_id": document.document_id},
+            )
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response["Content-Disposition"].startswith("attachment;")
+        assert "registration.pdf" in response["Content-Disposition"]
+        assert b"".join(response.streaming_content).startswith(b"%PDF-")
+        document.file.delete(save=False)
+
+    def test_vendor_can_preview_own_document_inline(
         self, api_client, vendor, vendor_business, settings, tmp_path
     ):
         settings.MEDIA_ROOT = tmp_path
@@ -390,10 +414,36 @@ class TestBusinessDocumentDownload:
             reverse(
                 "business-document-download",
                 kwargs={"document_id": document.document_id},
+            ),
+            {"disposition": "inline"},
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response["Content-Disposition"].startswith("inline")
+        assert response["Content-Type"] == "application/pdf"
+        b"".join(response.streaming_content)
+        document.file.delete(save=False)
+
+    def test_vendor_cannot_download_another_vendors_document(
+        self, api_client, vendor, another_vendor_business, settings, tmp_path
+    ):
+        settings.MEDIA_ROOT = tmp_path
+        document = BusinessDocument.objects.create(
+            business=another_vendor_business,
+            uploaded_by=another_vendor_business.vendor,
+            document_type="REGISTRATION",
+            file=make_document(),
+        )
+        api_client.force_authenticate(user=vendor)
+
+        response = api_client.get(
+            reverse(
+                "business-document-download",
+                kwargs={"document_id": document.document_id},
             )
         )
 
-        assert response.status_code == status.HTTP_403_FORBIDDEN
+        assert response.status_code == status.HTTP_404_NOT_FOUND
         document.file.delete(save=False)
 
     def test_customer_cannot_download_document(
@@ -620,9 +670,44 @@ class TestBusinessDocumentResubmission:
 
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
-    def test_document_without_requested_changes_cannot_be_resubmitted(
+    def test_unreviewed_document_on_a_draft_business_can_be_replaced(
+        self, api_client, vendor, vendor_business, monkeypatch, tmp_path
+    ):
+        monkeypatch.setattr(
+            private_document_storage, "location", str(tmp_path)
+        )
+        original = BusinessDocument.objects.create(
+            business=vendor_business,
+            uploaded_by=vendor,
+            document_type=BusinessDocument.DocumentType.REGISTRATION,
+            file="private_documents/registration.pdf",
+            review_status=BusinessDocument.ReviewStatus.PENDING,
+        )
+        api_client.force_authenticate(user=vendor)
+
+        response = self.resubmit(api_client, original, make_document())
+
+        assert response.status_code == status.HTTP_201_CREATED
+        original.refresh_from_db()
+        replacement = BusinessDocument.objects.get(previous_version=original)
+        assert original.review_status == BusinessDocument.ReviewStatus.SUPERSEDED
+        assert replacement.review_status == BusinessDocument.ReviewStatus.PENDING
+        assert replacement.version == 2
+        assert replacement.original_filename == "registration.pdf"
+        assert response.data["can_replace"] is True
+        vendor_business.refresh_from_db()
+        assert (
+            vendor_business.verification_status
+            == Business.VerificationStatus.DRAFT
+        )
+        replacement.file.delete(save=False)
+
+    def test_unreviewed_document_cannot_be_replaced_once_business_is_submitted(
         self, api_client, vendor, vendor_business
     ):
+        Business.objects.filter(pk=vendor_business.pk).update(
+            verification_status=Business.VerificationStatus.PENDING
+        )
         original = BusinessDocument.objects.create(
             business=vendor_business,
             uploaded_by=vendor,
@@ -640,6 +725,43 @@ class TestBusinessDocumentResubmission:
         assert not BusinessDocument.objects.filter(
             previous_version=original
         ).exists()
+
+    def test_approved_document_cannot_be_resubmitted(
+        self, api_client, vendor, vendor_business
+    ):
+        original = BusinessDocument.objects.create(
+            business=vendor_business,
+            uploaded_by=vendor,
+            document_type=BusinessDocument.DocumentType.REGISTRATION,
+            file="private_documents/registration.pdf",
+            review_status=BusinessDocument.ReviewStatus.APPROVED,
+        )
+        api_client.force_authenticate(user=vendor)
+
+        response = self.resubmit(api_client, original, make_document())
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        original.refresh_from_db()
+        assert original.review_status == BusinessDocument.ReviewStatus.APPROVED
+        assert not BusinessDocument.objects.filter(
+            previous_version=original
+        ).exists()
+
+    def test_superseded_document_cannot_be_resubmitted(
+        self, api_client, vendor, vendor_business
+    ):
+        original = BusinessDocument.objects.create(
+            business=vendor_business,
+            uploaded_by=vendor,
+            document_type=BusinessDocument.DocumentType.REGISTRATION,
+            file="private_documents/registration.pdf",
+            review_status=BusinessDocument.ReviewStatus.SUPERSEDED,
+        )
+        api_client.force_authenticate(user=vendor)
+
+        response = self.resubmit(api_client, original, make_document())
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
 
     def test_replacement_preserves_original_review_history(
         self, api_client, admin, vendor, vendor_business, monkeypatch, tmp_path

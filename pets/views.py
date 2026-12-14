@@ -648,6 +648,9 @@ class AdminPetReviewBaseView(generics.GenericAPIView):
 )
 class AdminPetApproveView(AdminPetReviewBaseView):
 
+    def get_queryset(self):
+        return super().get_queryset().select_for_update(of=("self",))
+
     @transaction.atomic
     def post(self, request, pk):
         pet = self.get_object()

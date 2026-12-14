@@ -23,21 +23,21 @@ from accounts.models import User
 from audit.services import record as record_audit
 from businesses.models import Business
 from common.bulk_csv import csv_template_response, read_bulk_csv
-from common.permissions import ADMIN_ROLES, IsAdmin, IsVendor, IsSystemAdmin
-from .performance import with_business_performance, with_product_performance
+from common.permissions import ADMIN_ROLES, IsAdmin, IsVendor
 
 from .models import Product
 from .notifications import notify_listing_approved, notify_listing_rejected
+from .performance import with_business_performance, with_product_performance
 from .serializers import (
+    BusinessPerformanceSerializer,
+    PerformanceQuerySerializer,
     ProductImageUploadSerializer,
+    ProductPerformanceSerializer,
     ProductRejectSerializer,
     ProductSerializer,
     PublicProductDetailSerializer,
     PublicProductSerializer,
     VendorProductSerializer,
-    BusinessPerformanceSerializer,
-    PerformanceQuerySerializer,
-    ProductPerformanceSerializer,
 )
 
 MAX_PRODUCT_IMAGES = 5
@@ -557,7 +557,7 @@ PRODUCT_PERFORMANCE_SORTS = {
 )
 class AdminVendorPerformanceView(generics.ListAPIView):
     serializer_class = BusinessPerformanceSerializer
-    permission_classes = (IsAdmin, IsSystemAdmin)
+    permission_classes = (IsAdmin,)
     pagination_class = PublicProductPagination
 
     def get_queryset(self):
@@ -586,7 +586,7 @@ class AdminVendorPerformanceView(generics.ListAPIView):
 )
 class AdminProductPerformanceListView(generics.ListAPIView):
     serializer_class = ProductPerformanceSerializer
-    permission_classes = (IsAdmin, IsSystemAdmin)
+    permission_classes = (IsAdmin,)
     pagination_class = PublicProductPagination
 
     def get_queryset(self):

@@ -113,6 +113,8 @@ INSTALLED_APPS = [
     'admin_reports',
     'comparisons',
     'messaging',
+    'support',
+    'wallets',
 ]
 
 PAYMENT_CURRENCY = "UGX"  # the currency your gateway account uses
@@ -403,3 +405,11 @@ LOGGING = {
         },
     },
 }
+
+# Fernet keys for encrypting payout account numbers. The first key encrypts and
+# all of them decrypt, so a key can be rotated. Comma-separated in the env var.
+WALLET_ENCRYPTION_KEYS = tuple(
+    key.strip()
+    for key in os.environ.get("WALLET_ENCRYPTION_KEY", "").split(",")
+    if key.strip()
+)

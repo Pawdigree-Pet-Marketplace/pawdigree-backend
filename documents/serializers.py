@@ -39,6 +39,15 @@ def validate_document_file(uploaded_file):
 
     return uploaded_file
 
+def clean_filename(name, limit=255):
+    """The uploaded name, without folders or control characters."""
+    name = Path(str(name).replace("\\", "/")).name
+    name = "".join(ch for ch in name if ch.isprintable()).strip()
+    if len(name) > limit:
+        suffix = Path(name).suffix
+        name = Path(name).stem[: limit - len(suffix)] + suffix
+    return name
+
 
 class BusinessDocumentUploadSerializer(serializers.ModelSerializer):
     class Meta:
@@ -47,10 +56,11 @@ class BusinessDocumentUploadSerializer(serializers.ModelSerializer):
             "document_id",
             "business",
             "document_type",
+            "original_filename",
             "file",
             "created_at",
         )
-        read_only_fields = ("document_id", "created_at")
+        read_only_fields = ("document_id", "original_filename", "created_at")
 
     def validate_business(self, business):
         request = self.context.get("request")
@@ -71,21 +81,37 @@ class BusinessDocumentUploadSerializer(serializers.ModelSerializer):
 
 
 class BusinessDocumentReadSerializer(serializers.ModelSerializer):
+    original_filename = serializers.CharField(source="display_filename", read_only=True)
+    content_type = serializers.CharField(read_only=True)
+    size_bytes = serializers.SerializerMethodField()
     download_url = serializers.SerializerMethodField()
+    preview_url = serializers.SerializerMethodField()
+    can_replace = serializers.BooleanField(source="can_be_replaced", read_only=True)
 
     class Meta:
         model = BusinessDocument
         fields = (
             "document_id",
             "document_type",
+            "original_filename",
+            "content_type",
+            "size_bytes",
             "review_status",
             "correction_reason",
             "version",
             "reviewed_at",
             "created_at",
             "download_url",
+            "preview_url",
+            "can_replace",
         )
         read_only_fields = fields
+
+    def get_size_bytes(self, obj) -> int | None:
+        try:
+            return obj.file.size
+        except (OSError, ValueError):  # the file is missing from disk
+            return None
 
     def get_download_url(self, obj) -> str:
         from django.urls import reverse
@@ -94,6 +120,9 @@ class BusinessDocumentReadSerializer(serializers.ModelSerializer):
             "business-document-download",
             kwargs={"document_id": obj.document_id},
         )
+
+    def get_preview_url(self, obj) -> str:
+        return f"{self.get_download_url(obj)}?disposition=inline"
 
 
 class BusinessDocumentReviewInputSerializer(serializers.Serializer):

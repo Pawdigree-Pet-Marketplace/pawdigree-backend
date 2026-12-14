@@ -6,10 +6,12 @@ from django.core.mail import send_mail
 from notification.models import Notification
 from notification.services import create_notification
 
+from .emails import send_pet_listing_approved_email
+
 logger = logging.getLogger(__name__)
 
 
-def _notify(pet, notification_type, message, email_subject):
+def _notify(pet, notification_type, message, email_subject=None, email_sender=None):
     try:
         create_notification(
             user=pet.vendor, 
@@ -23,12 +25,15 @@ def _notify(pet, notification_type, message, email_subject):
 
 #email notifications to the respective vendor when their listing is approved or rejected
     try:
-        send_mail(
-            email_subject,
-            message,
-            settings.DEFAULT_FROM_EMAIL,
-            [pet.vendor.email],
-        )
+        if email_sender is not None:
+            email_sender(pet)
+        else:
+            send_mail(
+                email_subject,
+                message,
+                settings.DEFAULT_FROM_EMAIL,
+                [pet.vendor.email],
+            )
     except Exception:
         logger.exception("Could not email vendor about pet %s", pet.pk)
 
@@ -38,7 +43,7 @@ def notify_listing_approved(pet):
         pet,
         Notification.Type.LISTING_APPROVED,
         f"Your listing '{pet.name}' was approved and is now live on Pawdigree.",
-        f"Your listing '{pet.name}' was approved",
+        email_sender=send_pet_listing_approved_email,
     )
 
 
