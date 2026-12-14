@@ -120,6 +120,13 @@ class GoogleLoginView(generics.GenericAPIView):
         })
 
 
+@extend_schema(
+    summary='Vendor login with Google',
+    description=(
+        'Verifies a Google ID token and returns an access token and '
+        'refresh token for a vendor account.'
+    ),
+)
 class VendorGoogleLoginView(GoogleLoginView):
     serializer_class = VendorGoogleLoginSerializer
 
@@ -197,6 +204,7 @@ class LogoutView(generics.GenericAPIView):
         )
 
 
+@extend_schema(summary="View or update the customer's own profile")
 class CustomerProfileView(generics.RetrieveUpdateAPIView):
     # Lets customers retrieve and update their profile information.
     serializer_class = CustomerProfileSerializer
@@ -205,6 +213,7 @@ class CustomerProfileView(generics.RetrieveUpdateAPIView):
     def get_object(self):
         return self.request.user
 
+@extend_schema(summary="Get the logged-in user's details")
 class CurrentUserView(generics.RetrieveAPIView):
     serializer_class = CurrentUserSerializer
     permission_classes = (IsAuthenticated,)
@@ -212,6 +221,7 @@ class CurrentUserView(generics.RetrieveAPIView):
     def get_object(self):
         return self.request.user
 
+@extend_schema(summary='Request a password reset')
 class PasswordResetRequestView(generics.GenericAPIView):
     permission_classes = (AllowAny,)
     serializer_class = PasswordResetRequestSerializer
@@ -295,6 +305,7 @@ class PasswordResetRequestView(generics.GenericAPIView):
         )
 
 
+@extend_schema(summary='Reset a password')
 class PasswordResetConfirmView(generics.GenericAPIView):
     permission_classes = (AllowAny,)
     serializer_class = PasswordResetConfirmSerializer
@@ -345,10 +356,14 @@ class PasswordResetConfirmView(generics.GenericAPIView):
 class PasswordResetConfirmLinkView(PasswordResetConfirmView):
     # Same behaviour as PasswordResetConfirmView. It exists only so the
     # uidb64/token route gets its own operationId in the API schema.
-    @extend_schema(operation_id='auth_password_reset_confirm_link')
+    @extend_schema(
+        operation_id='auth_password_reset_confirm_link',
+        summary='Reset a password using the emailed link',
+    )
     def post(self, request, *args, **kwargs):
         return super().post(request, *args, **kwargs)
 
 
+@extend_schema(summary='Refresh the access token')
 class SessionTokenRefreshView(TokenRefreshView):
     serializer_class = SessionTokenRefreshSerializer
