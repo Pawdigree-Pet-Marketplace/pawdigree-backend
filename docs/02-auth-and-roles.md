@@ -80,7 +80,7 @@ Each role signs in at its own endpoint. All of them return an access token and a
 | Admin or System Admin | `POST /api/auth/login/admin/` |
 
 - Google sign-in takes a Google ID token and verifies it.
-- When a customer's email still needs to be verified, customer login returns a verification step instead of tokens (see *Email verification* below).
+- Customer and vendor logins ask for an emailed code when the account's email is not verified yet (see *Email verification* below). Administrator login has no verification step.
 - The administrator login response includes the account's `role`, so the admin portal can tell an Admin from a System Admin.
 - Login and Google sign-in are limited to 10 requests per minute (section 9).
 
@@ -88,7 +88,7 @@ Send the access token on protected requests: `Authorization: Bearer <access toke
 
 ### Email verification
 
-The one-time code is emailed at first login. The login response gives the client a `verification_token`, and the client sends it back with the code:
+Customers and vendors whose email is not verified yet are sent a one-time code by email when they log in. Google sign-in marks the email as verified automatically, and administrators are not asked for a code. The login response gives the client a `verification_token`, and the client sends it back with the code:
 
 ```json
 POST /api/auth/verify-email/
@@ -130,7 +130,7 @@ POST /api/auth/token/refresh/
 { "refresh": "<refresh token>" }
 ```
 
-The 30-day limit works like this: the login time is stored inside the refresh token (the `session_started` claim) and is copied to every new token when it rotates. When a refresh token is used more than 30 days after the login, the refresh is refused with 401 ("Your session has ended. Please log in again.") and the user has to sign in again. A revoked, expired or already-used refresh token is also refused with 401.
+Every sign-in path (customer, vendor, administrator, Google and email verification) issues tokens that carry this limit. The 30-day limit works like this: the login time is stored inside the refresh token (the `session_started` claim) and is copied to every new token when it rotates. When a refresh token is used more than 30 days after the login, the refresh is refused with 401 ("Your session has ended. Please log in again.") and the user has to sign in again. A revoked, expired or already-used refresh token is also refused with 401.
 
 To log out, send the refresh token you want to end:
 
