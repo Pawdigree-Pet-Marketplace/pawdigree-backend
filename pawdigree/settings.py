@@ -43,9 +43,6 @@ render_host = os.getenv('RENDER_EXTERNAL_HOSTNAME')
 if render_host:
     ALLOWED_HOSTS.append(render_host)
 
-if not DEBUG:
-    ALLOWED_HOSTS.append('pawdigree-bckd.onrender.com')
-
 if os.getenv('ALLOWED_HOSTS'):
     ALLOWED_HOSTS.extend(
         host.strip() for host in os.getenv('ALLOWED_HOSTS').split(',') if host.strip()
@@ -71,7 +68,11 @@ SECURE_HSTS_SECONDS = 3600 if HTTPS_ENABLED else 0
 if "test" in sys.argv:
     SECURE_SSL_REDIRECT = False
 
-CSRF_TRUSTED_ORIGINS = ['https://pawdigree-bckd.onrender.com']
+CSRF_TRUSTED_ORIGINS = [
+    origin.strip()
+    for origin in os.environ.get("CSRF_TRUSTED_ORIGINS", "").split(",")
+    if origin.strip()
+]
 
 
 # Application definition
