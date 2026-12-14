@@ -172,6 +172,43 @@ class AdminUserLifecycleTests(TestCase):
         )
         self.assertEqual(refreshed.status_code, status.HTTP_401_UNAUTHORIZED)
 
+    def test_suspended_customer_access_token_stops_working(self):
+        access = str(SessionRefreshToken.for_user(self.customer).access_token)
+        session = APIClient()
+        session.credentials(HTTP_AUTHORIZATION=f'Bearer {access}')
+        self.assertEqual(
+            session.get(reverse('current-user')).status_code, status.HTTP_200_OK
+        )
+
+        response = self.client.post(
+            reverse('admin-user-suspend', args=[self.customer.pk]),
+            {'reason': 'Policy violation'},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            session.get(reverse('current-user')).status_code,
+            status.HTTP_401_UNAUTHORIZED,
+        )
+
+    def test_deactivated_vendor_access_token_stops_working(self):
+        vendor = make_user('lifecycle_active_vendor', User.Role.VENDOR)
+        access = str(SessionRefreshToken.for_user(vendor).access_token)
+        session = APIClient()
+        session.credentials(HTTP_AUTHORIZATION=f'Bearer {access}')
+        self.assertEqual(
+            session.get(reverse('current-user')).status_code, status.HTTP_200_OK
+        )
+
+        response = self.client.post(self.action_url(vendor, 'deactivate'))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            session.get(reverse('current-user')).status_code,
+            status.HTTP_401_UNAUTHORIZED,
+        )
+
     def test_only_system_admins_can_use_user_lifecycle_endpoints(self):
         urls = (
             self.action_url(self.customer, 'activate'),

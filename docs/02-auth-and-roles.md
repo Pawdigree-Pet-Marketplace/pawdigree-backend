@@ -17,6 +17,10 @@ This document explains who can do what in the Pawdigree backend and how people s
 
 Every account also has a `status`: `active`, `deactivated` or `suspended` (section 6).
 
+**Vendor approval.** A vendor account also has an `approved` flag. It is not set by hand. It is recalculated whenever an administrator decides on one of the vendor's businesses (`POST /api/businesses/admin/{id}/decision/`, whose response includes `vendor_approved`). A vendor is approved while at least one of their businesses is both approved and active. A rejected vendor can reapply. The permission classes in section 3 do not read this flag.
+
+Suspending a *business* in that decision endpoint (actions `suspend` and `reapprove`) is separate from suspending a *user account* (section 6). A business decision changes the business's verification status, not whether its owner can log in.
+
 ## 2. Admin and System Admin
 
 Admin endpoints accept both roles. They are marked **Admin, System Admin** in `03-api-reference.md`.
@@ -32,7 +36,7 @@ These endpoints accept only a `SYSTEM_ADMIN`. They are marked **System Admin** i
 | `GET /api/admin/users/` | List registered users |
 | `POST /api/admin/users/{user_id}/activate/` | Activate a customer or vendor account |
 | `POST /api/admin/users/{user_id}/deactivate/` | Deactivate a customer or vendor account |
-| `POST /api/admin/users/{user_id}/suspend/` | Suspend a customer or vendor account (the request includes a `reason`) |
+| `POST /api/admin/users/{user_id}/suspend/` | Suspend a customer or vendor account (the request must include a `reason`: not blank once trimmed, at most 1000 characters) |
 
 The administrator endpoints only see `ADMIN` accounts. The activate, deactivate and suspend endpoints for users only work on customer and vendor accounts that are not Django superusers; any other id returns 404 "User not found."
 
