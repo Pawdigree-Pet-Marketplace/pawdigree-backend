@@ -77,8 +77,8 @@ The first SYSTEM_ADMIN is created with `python manage.py create_system_admin` (s
 | `marketplace` | Supporting app (see its models) | - | - |
 | `messaging` | Conversations and messages between customers and vendors | `/api/conversations/`<br>`/api/vendor/conversations/` | Conversation, Message |
 | `notification` | In-app notifications | `/api/notification/` | Notification |
-| `orders` | Orders, vendor orders and refunds | `/api/orders/` | Order, VendorOrder, OrderItem, VendorOrderStatusEvent |
-| `payments` | Payments, payment gateways (Pesapal and a sandbox) and payment refunds | `/api/payments/` | Payment, PaymentRefund |
+| `orders` | Orders, vendor orders and refunds | `/api/orders/` | Order, VendorOrder, OrderItem, VendorOrderStatusEvent, RefundSettings, RefundRequest |
+| `payments` | Payments, payment gateways (Pesapal and a sandbox) and payment refunds | `/api/payments/` | Payment, PaymentRefund, SavedPaymentPreference |
 | `pets` | Pet listings | `/api/pets/` | Pet, PetImage, PetSearchTerm |
 | `private_documents` | Supporting app (see its models) | - | - |
 | `products` | Product listings | `/api/products/` | Product, ProductImage |
