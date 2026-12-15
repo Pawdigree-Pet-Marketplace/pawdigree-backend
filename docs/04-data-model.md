@@ -515,6 +515,27 @@ Orders, vendor orders and refunds.
 
 Payments, payment gateways (Pesapal and a sandbox) and payment refunds.
 
+### BookingPayment
+
+| Field | Type | Null | Blank | Notes |
+|---|---|---|---|---|
+| `id` | BigAutoField |  |  | primary key; set automatically |
+| `created_at` | DateTimeField |  |  | set automatically |
+| `updated_at` | DateTimeField |  |  | set automatically |
+| `booking` | ForeignKey -> bookings.Booking |  |  | on delete PROTECT |
+| `method` | CharField |  |  | max 30 |
+| `amount` | DecimalField |  |  | 12 digits, 2 decimals |
+| `currency` | CharField |  |  | max 3 |
+| `status` | CharField |  |  | max 20; default 'PENDING'; choices: PENDING, PAID, FAILED, REFUND_REQUIRED |
+| `gateway_reference` | CharField |  |  | unique; max 100 |
+| `gateway_transaction_id` | CharField |  | yes | max 100 |
+| `payment_url` | URLField |  | yes | max 500 |
+| `failure_reason` | CharField |  | yes | max 255 |
+| `gateway_payload` | JSONField |  | yes | default dict |
+| `paid_at` | DateTimeField | yes | yes |  |
+
+- Unique `one_open_payment_per_booking` on booking when status in ('PENDING', 'PAID')
+
 ### Payment
 
 | Field | Type | Null | Blank | Notes |

@@ -1692,6 +1692,64 @@ paths:
               schema:
                 $ref: '#/components/schemas/Booking'
           description: ''
+  /api/bookings/{booking_id}/pay/:
+    post:
+      operationId: bookings_pay_create
+      description: Start paying for a booking. Returns the link to send the customer
+        to.
+      summary: Start paying for an accepted online booking
+      parameters:
+      - in: path
+        name: booking_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - bookings
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartBookingPayment'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/StartBookingPayment'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/StartBookingPayment'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingPayment'
+          description: ''
+  /api/bookings/{booking_id}/payment/:
+    get:
+      operationId: bookings_payment_retrieve
+      description: The latest payment for one of the customer's bookings. The frontend
+        polls this.
+      summary: The latest payment for one of my bookings
+      parameters:
+      - in: path
+        name: booking_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - bookings
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingPayment'
+          description: ''
   /api/bookings/{booking_id}/reschedule/:
     post:
       operationId: bookings_reschedule_create
@@ -9892,6 +9950,83 @@ components:
       required:
       - service
       - start_at
+    BookingPayment:
+      type: object
+      description: What the frontend sees about a booking payment.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        booking:
+          type: integer
+          readOnly: true
+        booking_status:
+          type: string
+          readOnly: true
+        booking_payment_status:
+          type: string
+          readOnly: true
+        method:
+          type: string
+          readOnly: true
+        amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
+          readOnly: true
+        currency:
+          type: string
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/BookingPaymentStatusEnum'
+          readOnly: true
+          default: PENDING
+        gateway_reference:
+          type: string
+          readOnly: true
+        payment_url:
+          type: string
+          format: uri
+          readOnly: true
+        failure_reason:
+          type: string
+          readOnly: true
+        paid_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - amount
+      - booking
+      - booking_payment_status
+      - booking_status
+      - created_at
+      - currency
+      - failure_reason
+      - gateway_reference
+      - id
+      - method
+      - paid_at
+      - payment_url
+      - status
+    BookingPaymentStatusEnum:
+      enum:
+      - PENDING
+      - PAID
+      - FAILED
+      - REFUND_REQUIRED
+      type: string
+      description: |-
+        * `PENDING` - Pending
+        * `PAID` - Paid
+        * `FAILED` - Failed
+        * `REFUND_REQUIRED` - Refund required
     BookingReschedule:
       type: object
       properties:
@@ -15222,6 +15357,15 @@ components:
         * `SMALL` - Small
         * `MEDIUM` - Medium
         * `LARGE` - Large
+    StartBookingPayment:
+      type: object
+      description: Check what the customer sends to start a booking payment.
+      properties:
+        method:
+          type: string
+          maxLength: 30
+      required:
+      - method
     StartPayment:
       type: object
       description: Check what the customer sends to start a payment.
