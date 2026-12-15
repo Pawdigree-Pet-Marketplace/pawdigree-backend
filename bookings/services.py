@@ -21,6 +21,9 @@ from .notifications import (
     notify_booking_status_changed,
 )
 
+# How long a customer has to pay an accepted online booking.
+BOOKING_PAYMENT_WINDOW = timedelta(hours=24)
+
 
 def create_booking(
     customer,
@@ -142,9 +145,17 @@ def _apply_booking_status_transition(
 
     booking.status = new_status
     update_fields = ["status", "updated_at"]
-    if new_status == Booking.Status.ACCEPTED and booking.accepted_at is None:
-        booking.accepted_at = timezone.now()
-        update_fields.append("accepted_at")
+    if new_status == Booking.Status.ACCEPTED:
+        now = timezone.now()
+        if booking.accepted_at is None:
+            booking.accepted_at = now
+            update_fields.append("accepted_at")
+        if (
+            booking.payment_method == Booking.PaymentMethod.ONLINE
+            and booking.payment_status == Booking.PaymentStatus.UNPAID
+        ):
+            booking.payment_due_at = now + BOOKING_PAYMENT_WINDOW
+            update_fields.append("payment_due_at")
     if new_status == Booking.Status.DECLINED:
         booking.decision_reason = reason
         update_fields.append("decision_reason")

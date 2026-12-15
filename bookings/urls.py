@@ -1,6 +1,7 @@
 from django.urls import path
 
 from .bulk_views import BookingBulkCreateView
+from .payment_views import BookingPaymentStatusView, BookingPayView
 from .range_views import ServiceRangeAvailabilityView
 from .views import (
     BookingCancelView,
@@ -21,5 +22,7 @@ urlpatterns = [
     path("services/<int:service_id>/availability/",ServiceRangeAvailabilityView.as_view(),name="booking-service-range-availability",),
     path("<int:booking_id>/cancel/", BookingCancelView.as_view(), name="booking-cancel"),
     path("<int:booking_id>/reschedule/",BookingRescheduleView.as_view(),name="booking-reschedule",),
+    path("<int:booking_id>/pay/", BookingPayView.as_view(), name="booking-pay"),
+    path("<int:booking_id>/payment/", BookingPaymentStatusView.as_view(), name="booking-payment-status"),
     path("customer/", CustomerBookingListView.as_view(), name="booking-customer-list"),
 ]

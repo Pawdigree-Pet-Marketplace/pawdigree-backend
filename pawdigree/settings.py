@@ -134,6 +134,10 @@ PESAPAL_CONSUMER_SECRET = os.environ.get("PESAPAL_CONSUMER_SECRET", "")
 PESAPAL_IPN_ID = os.environ.get("PESAPAL_IPN_ID", "")
 PESAPAL_CALLBACK_URL = os.environ.get("PESAPAL_CALLBACK_URL", "http://142.93.86.141/payment/result/{order_id}")
 PESAPAL_CANCEL_URL = os.environ.get("PESAPAL_CANCEL_URL", "")
+PESAPAL_BOOKING_CALLBACK_URL = os.environ.get(
+    "PESAPAL_BOOKING_CALLBACK_URL",
+    "http://142.93.86.141/booking-payment/result/{booking_id}",
+)
 
 SANDBOX_WEBHOOK_SECRET = os.environ.get("SANDBOX_WEBHOOK_SECRET", "dev-only-secret")
 SANDBOX_PAYMENT_PAGE = os.environ.get(
