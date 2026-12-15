@@ -8179,6 +8179,33 @@ components:
           allOf:
           - $ref: '#/components/schemas/StatusE43Enum'
           readOnly: true
+        accepted_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        price:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+          readOnly: true
+          nullable: true
+        payment_method:
+          allOf:
+          - $ref: '#/components/schemas/PaymentMethodEnum'
+          readOnly: true
+        payment_status:
+          allOf:
+          - $ref: '#/components/schemas/PaymentStatusEnum'
+          readOnly: true
+        payment_due_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        can_pay:
+          type: boolean
+          readOnly: true
         notes:
           type: string
           readOnly: true
@@ -8211,9 +8238,11 @@ components:
           format: date-time
           readOnly: true
       required:
+      - accepted_at
       - booking_id
       - business_id
       - business_name
+      - can_pay
       - created_at
       - customer_id
       - customer_name
@@ -8221,10 +8250,14 @@ components:
       - end_at
       - group_id
       - notes
+      - payment_due_at
+      - payment_method
+      - payment_status
       - pet_age_months
       - pet_breed
       - pet_name
       - pet_type
+      - price
       - service_id
       - service_name
       - start_at
@@ -8965,6 +8998,8 @@ components:
           type: integer
           maximum: 2147483647
           minimum: 0
+        allow_online_payment:
+          type: boolean
         availability_status:
           $ref: '#/components/schemas/AvailabilityStatusEnum'
         is_active:
@@ -9739,12 +9774,33 @@ components:
         status_display:
           type: string
           readOnly: true
+        accepted_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
         price:
           type: string
           format: decimal
           pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
           readOnly: true
           nullable: true
+        payment_method:
+          allOf:
+          - $ref: '#/components/schemas/PaymentMethodEnum'
+          readOnly: true
+        payment_status:
+          allOf:
+          - $ref: '#/components/schemas/PaymentStatusEnum'
+          readOnly: true
+        payment_due_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        can_pay:
+          type: boolean
+          readOnly: true
         notes:
           type: string
           readOnly: true
@@ -9773,14 +9829,19 @@ components:
           format: date-time
           readOnly: true
       required:
+      - accepted_at
       - booking_id
       - business_id
       - business_name
+      - can_pay
       - created_at
       - decision_reason
       - end_at
       - group_id
       - notes
+      - payment_due_at
+      - payment_method
+      - payment_status
       - pet_age_months
       - pet_breed
       - pet_name
@@ -9824,6 +9885,10 @@ components:
           format: date-time
         notes:
           type: string
+        payment_method:
+          allOf:
+          - $ref: '#/components/schemas/PaymentMethodEnum'
+          default: at_visit
       required:
       - service
       - start_at
@@ -9926,6 +9991,10 @@ components:
           type: integer
         notes:
           type: string
+        payment_method:
+          allOf:
+          - $ref: '#/components/schemas/PaymentMethodEnum'
+          default: at_visit
         slots:
           type: array
           items:
@@ -13097,6 +13166,8 @@ components:
           type: integer
           maximum: 2147483647
           minimum: 0
+        allow_online_payment:
+          type: boolean
         availability_status:
           $ref: '#/components/schemas/AvailabilityStatusEnum'
         is_active:
@@ -13235,6 +13306,14 @@ components:
       - payment_channel
       - payment_url
       - status
+    PaymentMethodEnum:
+      enum:
+      - online
+      - at_visit
+      type: string
+      description: |-
+        * `online` - Online
+        * `at_visit` - At visit
     PaymentMethodsResponse:
       type: object
       properties:
@@ -13253,18 +13332,14 @@ components:
       - powered_by
     PaymentStatusEnum:
       enum:
-      - PENDING
-      - PAID
-      - FAILED
-      - REFUND_REQUIRED
-      - REFUNDED
+      - unpaid
+      - paid
+      - refunded
       type: string
       description: |-
-        * `PENDING` - Pending
-        * `PAID` - Paid
-        * `FAILED` - Failed
-        * `REFUND_REQUIRED` - Refund required
-        * `REFUNDED` - Refunded
+        * `unpaid` - Unpaid
+        * `paid` - Paid
+        * `refunded` - Refunded
     PayoutKindEnum:
       enum:
       - MOBILE_MONEY
@@ -14132,6 +14207,9 @@ components:
           allOf:
           - $ref: '#/components/schemas/AvailabilityStatusEnum'
           readOnly: true
+        allow_online_payment:
+          type: boolean
+          readOnly: true
         category_name:
           type: string
           readOnly: true
@@ -14158,6 +14236,7 @@ components:
           type: integer
           readOnly: true
       required:
+      - allow_online_payment
       - availability_status
       - average_rating
       - business_name
@@ -14835,6 +14914,8 @@ components:
           type: integer
           maximum: 2147483647
           minimum: 0
+        allow_online_payment:
+          type: boolean
         availability_status:
           $ref: '#/components/schemas/AvailabilityStatusEnum'
         is_active:
@@ -14961,6 +15042,8 @@ components:
           type: integer
           maximum: 2147483647
           minimum: 0
+        allow_online_payment:
+          type: boolean
         availability_status:
           $ref: '#/components/schemas/AvailabilityStatusEnum'
         is_active:
@@ -15060,6 +15143,8 @@ components:
           type: integer
           maximum: 2147483647
           minimum: 0
+        allow_online_payment:
+          type: boolean
         availability_status:
           $ref: '#/components/schemas/AvailabilityStatusEnum'
         is_active:
@@ -15597,12 +15682,33 @@ components:
           allOf:
           - $ref: '#/components/schemas/StatusE43Enum'
           readOnly: true
+        accepted_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
         price:
           type: string
           format: decimal
           pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
           readOnly: true
           nullable: true
+        payment_method:
+          allOf:
+          - $ref: '#/components/schemas/PaymentMethodEnum'
+          readOnly: true
+        payment_status:
+          allOf:
+          - $ref: '#/components/schemas/PaymentStatusEnum'
+          readOnly: true
+        payment_due_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        can_pay:
+          type: boolean
+          readOnly: true
         notes:
           type: string
           readOnly: true
@@ -15631,9 +15737,11 @@ components:
           format: date-time
           readOnly: true
       required:
+      - accepted_at
       - booking_id
       - business_id
       - business_name
+      - can_pay
       - created_at
       - customer_id
       - customer_name
@@ -15641,6 +15749,9 @@ components:
       - end_at
       - group_id
       - notes
+      - payment_due_at
+      - payment_method
+      - payment_status
       - pet_age_months
       - pet_breed
       - pet_name
