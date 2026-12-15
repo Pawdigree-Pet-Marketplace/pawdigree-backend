@@ -1,6 +1,6 @@
 # API Reference
 
-This is an index of all 262 endpoints, grouped by area. For request and response fields, parameters and to try calls live, use Swagger at `/api/docs/`. The machine-readable schema is `docs/openapi.yml`.
+This is an index of all 264 endpoints, grouped by area. For request and response fields, parameters and to try calls live, use Swagger at `/api/docs/`. The machine-readable schema is `docs/openapi.yml`.
 
 ## How to authenticate
 
@@ -19,7 +19,7 @@ The **Auth** column means: *Public* needs no token, *Optional token* works with 
 - [adoptions](#adoptions) (6)
 - [audit](#audit) (1)
 - [auth](#auth) (22)
-- [bookings](#bookings) (9)
+- [bookings](#bookings) (11)
 - [businesses](#businesses) (22)
 - [cart](#cart) (6)
 - [categories](#categories) (7)
@@ -144,6 +144,8 @@ Accounts, login and registration
 | GET | `/api/bookings/vendor/` | List my bookings | Bearer token | Vendor |
 | PATCH | `/api/bookings/vendor/{booking_id}/status/` | Update the status of my booking | Bearer token | Vendor |
 | POST | `/api/bookings/{booking_id}/cancel/` | Cancel my booking | Bearer token | Customer |
+| POST | `/api/bookings/{booking_id}/pay/` | Start paying for an accepted online booking | Bearer token | Customer |
+| GET | `/api/bookings/{booking_id}/payment/` | The latest payment for one of my bookings | Bearer token | Customer |
 | POST | `/api/bookings/{booking_id}/reschedule/` | Reschedule my booking | Bearer token | Customer |
 
 ## businesses

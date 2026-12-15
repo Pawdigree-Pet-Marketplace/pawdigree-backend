@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import Payment, SavedPaymentPreference
+from .models import BookingPayment, Payment, SavedPaymentPreference
 
 
 class StartPaymentSerializer(serializers.Serializer):
@@ -123,3 +123,37 @@ class SavedPaymentPreferenceSerializer(serializers.ModelSerializer):
 
     def validate_phone_number(self, value):
         return normalize_uganda_phone(value)
+
+
+class StartBookingPaymentSerializer(serializers.Serializer):
+    """Check what the customer sends to start a booking payment."""
+
+    method = serializers.CharField(max_length=30)
+
+
+class BookingPaymentSerializer(serializers.ModelSerializer):
+    """What the frontend sees about a booking payment."""
+
+    booking_status = serializers.CharField(source="booking.status", read_only=True)
+    booking_payment_status = serializers.CharField(
+        source="booking.payment_status", read_only=True
+    )
+
+    class Meta:
+        model = BookingPayment
+        fields = (
+            "id",
+            "booking",
+            "booking_status",
+            "booking_payment_status",
+            "method",
+            "amount",
+            "currency",
+            "status",
+            "gateway_reference",
+            "payment_url",
+            "failure_reason",
+            "paid_at",
+            "created_at",
+        )
+        read_only_fields = fields

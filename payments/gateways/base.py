@@ -34,6 +34,10 @@ class PaymentGateway:
         """Start a payment at the gateway and return a GatewayPayment."""
         raise NotImplementedError
 
+    def create_booking_payment(self, payment, booking):
+        """Start a payment for a booking and return a GatewayPayment."""
+        raise NotImplementedError
+
     def read_webhook(self, request):
         """Verify the webhook is genuine and return a GatewayEvent.
 
