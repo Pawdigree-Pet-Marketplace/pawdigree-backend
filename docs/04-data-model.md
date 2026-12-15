@@ -156,6 +156,10 @@ Service bookings, availability and administrator booking actions.
 | `start_at` | DateTimeField |  |  |  |
 | `end_at` | DateTimeField |  |  |  |
 | `status` | CharField |  |  | max 20; default 'pending'; choices: pending, accepted, declined, completed, cancelled |
+| `payment_method` | CharField |  |  | max 20; default 'at_visit'; choices: online, at_visit |
+| `payment_status` | CharField |  |  | max 20; default 'unpaid'; choices: unpaid, paid, refunded |
+| `payment_due_at` | DateTimeField | yes | yes |  |
+| `accepted_at` | DateTimeField | yes | yes |  |
 | `notes` | TextField |  | yes |  |
 | `decision_reason` | TextField |  | yes |  |
 | `group_id` | UUIDField | yes |  | max 32 |
@@ -732,6 +736,7 @@ Vendor services.
 | `image` | ImageField | yes | yes | max 100 |
 | `price` | DecimalField |  |  | 10 digits, 2 decimals |
 | `duration` | PositiveIntegerField |  |  |  |
+| `allow_online_payment` | BooleanField |  |  | default False |
 | `availability_status` | CharField |  |  | max 20; default 'available'; choices: available, unavailable |
 | `is_active` | BooleanField |  |  | default True |
 | `approved` | BooleanField |  |  | default False |

@@ -58,6 +58,48 @@ class BulkBookingApiTests(TestCase):
         saved = Booking.objects.filter(group_id=body["group_id"])
         self.assertEqual(saved.count(), 2)
         self.assertEqual({b.notes for b in saved}, {"Nervous dog."})
+        self.assertEqual(
+            {b.payment_method for b in saved}, {Booking.PaymentMethod.AT_VISIT}
+        )
+        self.assertEqual({b.payment_status for b in saved}, {Booking.PaymentStatus.UNPAID})
+
+    def test_one_online_payment_method_applies_to_every_booking(self):
+        self.service.allow_online_payment = True
+        self.service.save(update_fields=["allow_online_payment"])
+
+        response = self.post(
+            [at(self.day, 9), at(self.day, 10)],
+            payment_method=Booking.PaymentMethod.ONLINE,
+            payment_status=Booking.PaymentStatus.PAID,
+        )
+
+        self.assertEqual(response.status_code, 201)
+        bookings = Booking.objects.filter(group_id=response.json()["group_id"])
+        self.assertEqual(bookings.count(), 2)
+        self.assertEqual(
+            {booking.payment_method for booking in bookings},
+            {Booking.PaymentMethod.ONLINE},
+        )
+        self.assertEqual(
+            {booking.payment_status for booking in bookings},
+            {Booking.PaymentStatus.UNPAID},
+        )
+
+    def test_online_payment_is_rejected_when_service_disallows_it(self):
+        self.service.allow_online_payment = False
+        self.service.save(update_fields=["allow_online_payment"])
+
+        response = self.post(
+            [at(self.day, 9), at(self.day, 10)],
+            payment_method=Booking.PaymentMethod.ONLINE,
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn(
+            "Online payment is not available for this service.",
+            str(response.json()),
+        )
+        self.assertEqual(Booking.objects.count(), 0)
 
     def test_unbookable_slot_returns_409_and_creates_nothing(self):
         response = self.post([at(self.day, 9), at(self.day, 15)])

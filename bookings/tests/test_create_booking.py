@@ -68,6 +68,36 @@ class CreateBookingTests(TestCase):
         self.assertEqual(booking.end_at, at(self.day, 11))
         self.assertEqual(booking.notes, "Bring vaccination card")
         self.assertEqual(response.data["status"], "pending")
+        self.assertEqual(booking.payment_method, Booking.PaymentMethod.AT_VISIT)
+        self.assertEqual(booking.payment_status, Booking.PaymentStatus.UNPAID)
+
+    def test_customer_can_choose_online_payment_when_service_allows_it(self):
+        self.service.allow_online_payment = True
+        self.service.save(update_fields=["allow_online_payment"])
+
+        response = self.post(self.customer, payment_method=Booking.PaymentMethod.ONLINE)
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(Booking.objects.get().payment_method, Booking.PaymentMethod.ONLINE)
+
+    def test_online_payment_is_rejected_when_service_disallows_it(self):
+        self.service.allow_online_payment = False
+        self.service.save(update_fields=["allow_online_payment"])
+
+        response = self.post(self.customer, payment_method=Booking.PaymentMethod.ONLINE)
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn(
+            "Online payment is not available for this service.",
+            str(response.data),
+        )
+        self.assertEqual(Booking.objects.count(), 0)
+
+    def test_payment_status_in_request_is_ignored(self):
+        response = self.post(self.customer, payment_status=Booking.PaymentStatus.PAID)
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(Booking.objects.get().payment_status, Booking.PaymentStatus.UNPAID)
 
     def test_taken_time_cannot_be_booked_again(self):
         self.make_booking(self.other_customer, 10)

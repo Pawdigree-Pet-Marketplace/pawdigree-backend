@@ -22,7 +22,14 @@ from .notifications import (
 )
 
 
-def create_booking(customer, service, start_at, notes="", pet=None):
+def create_booking(
+    customer,
+    service,
+    start_at,
+    notes="",
+    pet=None,
+    payment_method=Booking.PaymentMethod.AT_VISIT,
+):
     """Book one free start time of a service for a customer."""
     day = start_at.astimezone(booking_tz()).date()
 
@@ -41,7 +48,7 @@ def create_booking(customer, service, start_at, notes="", pet=None):
             booking = Booking.objects.create(
                 customer=customer, service=service, start_at=start_at,
                 end_at=start_at + timedelta(minutes=service.duration), notes=notes,
-                price=service.price,
+                price=service.price, payment_method=payment_method,
                 **(pet or {}),
             )
             after_commit(lambda: notify_booking_created(booking.pk))
@@ -135,6 +142,9 @@ def _apply_booking_status_transition(
 
     booking.status = new_status
     update_fields = ["status", "updated_at"]
+    if new_status == Booking.Status.ACCEPTED and booking.accepted_at is None:
+        booking.accepted_at = timezone.now()
+        update_fields.append("accepted_at")
     if new_status == Booking.Status.DECLINED:
         booking.decision_reason = reason
         update_fields.append("decision_reason")
@@ -290,7 +300,14 @@ class SlotConflict(APIException):
         super().__init__({"detail": self.default_detail, "slots": slots})
 
 
-def create_bookings_bulk(customer, service, starts, notes="", pet=None):
+def create_bookings_bulk(
+    customer,
+    service,
+    starts,
+    notes="",
+    pet=None,
+    payment_method=Booking.PaymentMethod.AT_VISIT,
+):
     """Book several free start times of one service, all or nothing.
 
     Every booking shares a new group_id and keeps the service's current
@@ -319,6 +336,7 @@ def create_bookings_bulk(customer, service, starts, notes="", pet=None):
                 customer=customer, service=service, start_at=start,
                 end_at=start + duration, notes=notes,
                 group_id=group_id, price=service.price,
+                payment_method=payment_method,
                 **(pet or {}),
             )
             for start in sorted(starts)
