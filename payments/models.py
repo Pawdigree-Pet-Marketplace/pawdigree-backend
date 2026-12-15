@@ -4,8 +4,6 @@ from django.db import models
 from common.models import TimeStampedModel
 from orders.models import Order
 
-from .methods import PAYMENT_METHODS
-
 
 class Payment(TimeStampedModel):
     """The single payment made for one order."""
@@ -104,3 +102,50 @@ class SavedPaymentPreference(TimeStampedModel):
 
     def __str__(self):
         return f"{self.customer} - {self.get_provider_display()} ({self.phone_number})"
+
+
+class BookingPayment(TimeStampedModel):
+    """A payment for one online booking.
+
+    A booking can have several attempts, but only one pending or paid payment
+    at a time. Refunds are not handled here yet.
+    """
+
+    class Status(models.TextChoices):
+        PENDING = "PENDING", "Pending"
+        PAID = "PAID", "Paid"
+        FAILED = "FAILED", "Failed"
+        REFUND_REQUIRED = "REFUND_REQUIRED", "Refund required"
+
+    booking = models.ForeignKey(
+        "bookings.Booking",
+        on_delete=models.PROTECT,
+        related_name="payments",
+    )
+    method = models.CharField(max_length=30)
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    currency = models.CharField(max_length=3)
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.PENDING,
+        db_index=True,
+    )
+    gateway_reference = models.CharField(max_length=100, unique=True)
+    gateway_transaction_id = models.CharField(max_length=100, blank=True)
+    payment_url = models.URLField(max_length=500, blank=True)
+    failure_reason = models.CharField(max_length=255, blank=True)
+    gateway_payload = models.JSONField(default=dict, blank=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = (
+            models.UniqueConstraint(
+                fields=("booking",),
+                condition=models.Q(status__in=("PENDING", "PAID")),
+                name="one_open_payment_per_booking",
+            ),
+        )
+
+    def __str__(self):
+        return f"Booking payment {self.gateway_reference} ({self.status})"

@@ -113,6 +113,46 @@ class BookingPetDetailsReadTests(TestCase):
                     self.assertIn(name, serializer.fields)
                     self.assertTrue(serializer.fields[name].read_only)
 
+    def test_payment_and_acceptance_fields_are_read_only_on_all_serializers(self):
+        for serializer_class in (
+            BookingSerializer,
+            VendorBookingSerializer,
+            AdminBookingSerializer,
+        ):
+            serializer = serializer_class()
+            for name in (
+                "accepted_at",
+                "payment_method",
+                "payment_status",
+                "payment_due_at",
+                "can_pay",
+            ):
+                with self.subTest(serializer=serializer_class.__name__, field=name):
+                    self.assertIn(name, serializer.fields)
+                    self.assertTrue(serializer.fields[name].read_only)
+
+    def test_can_pay_rule(self):
+        now = timezone.now()
+        booking = self.make_booking(
+            status=Booking.Status.ACCEPTED,
+            payment_method=Booking.PaymentMethod.ONLINE,
+            payment_status=Booking.PaymentStatus.UNPAID,
+            accepted_at=now - timedelta(minutes=5),
+        )
+        self.assertTrue(booking.can_pay)
+
+        booking.status = Booking.Status.PENDING
+        self.assertFalse(booking.can_pay)
+        booking.status = Booking.Status.ACCEPTED
+        booking.payment_status = Booking.PaymentStatus.PAID
+        self.assertFalse(booking.can_pay)
+        booking.payment_status = Booking.PaymentStatus.UNPAID
+        booking.payment_method = Booking.PaymentMethod.AT_VISIT
+        self.assertFalse(booking.can_pay)
+        booking.payment_method = Booking.PaymentMethod.ONLINE
+        booking.payment_due_at = now - timedelta(seconds=1)
+        self.assertFalse(booking.can_pay)
+
     def test_pet_input_never_reaches_validated_data(self):
         for serializer_class in (
             BookingSerializer,

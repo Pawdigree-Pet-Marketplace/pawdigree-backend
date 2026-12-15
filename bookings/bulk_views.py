@@ -55,6 +55,7 @@ class BookingBulkCreateView(generics.GenericAPIView):
         group_id, bookings = create_bookings_bulk(
             request.user, data["service"], starts, data.get("notes", ""),
             pet=pet_details(data),
+            payment_method=data["payment_method"],
         )
 
         payload = {

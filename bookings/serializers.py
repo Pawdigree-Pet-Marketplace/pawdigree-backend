@@ -30,6 +30,22 @@ class BookingCreateSerializer(PetDetailsSerializer):
     service = serializers.PrimaryKeyRelatedField(queryset=public_services())
     start_at = serializers.DateTimeField()
     notes = serializers.CharField(required=False, allow_blank=True)
+    payment_method = serializers.ChoiceField(
+        choices=Booking.PaymentMethod.choices,
+        required=False,
+        default=Booking.PaymentMethod.AT_VISIT,
+    )
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        if (
+            attrs["payment_method"] == Booking.PaymentMethod.ONLINE
+            and not attrs["service"].allow_online_payment
+        ):
+            raise serializers.ValidationError(
+                {"payment_method": "Online payment is not available for this service."}
+            )
+        return attrs
 
 
 class BookingSerializer(serializers.ModelSerializer):
@@ -39,6 +55,7 @@ class BookingSerializer(serializers.ModelSerializer):
     business_name = serializers.CharField(
         source="service.business.name", read_only=True
     )
+    can_pay = serializers.BooleanField(read_only=True)
 
     class Meta:
         model = Booking
@@ -53,7 +70,12 @@ class BookingSerializer(serializers.ModelSerializer):
             "end_at",
             "status",
             "status_display",
+            "accepted_at",
             "price",
+            "payment_method",
+            "payment_status",
+            "payment_due_at",
+            "can_pay",
             "notes",
             *PET_FIELDS,
             "decision_reason",
@@ -73,6 +95,7 @@ class VendorBookingSerializer(serializers.ModelSerializer):
     business_name = serializers.CharField(
         source="service.business.name", read_only=True
     )
+    can_pay = serializers.BooleanField(read_only=True)
 
     class Meta:
         model = Booking
@@ -88,7 +111,12 @@ class VendorBookingSerializer(serializers.ModelSerializer):
             "start_at",
             "end_at",
             "status",
+            "accepted_at",
             "price",
+            "payment_method",
+            "payment_status",
+            "payment_due_at",
+            "can_pay",
             "notes",
             *PET_FIELDS,
             "decision_reason",
@@ -145,6 +173,7 @@ class AdminBookingSerializer(serializers.ModelSerializer):
         source="service.business.vendor.pk", read_only=True
     )
     vendor_name = serializers.SerializerMethodField()
+    can_pay = serializers.BooleanField(read_only=True)
 
     class Meta:
         model = Booking
@@ -162,6 +191,12 @@ class AdminBookingSerializer(serializers.ModelSerializer):
             "start_at",
             "end_at",
             "status",
+            "accepted_at",
+            "price",
+            "payment_method",
+            "payment_status",
+            "payment_due_at",
+            "can_pay",
             "notes",
             *PET_FIELDS,
             "decision_reason",

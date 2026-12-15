@@ -132,6 +132,45 @@ class PesapalGateway(PaymentGateway):
 
         return GatewayPayment(transaction_id=tracking_id, payment_url=redirect_url)
 
+    def create_booking_payment(self, payment, booking):
+        if not settings.PESAPAL_IPN_ID:
+            raise ImproperlyConfigured("PESAPAL_IPN_ID is not set.")
+
+        customer = booking.customer
+        payload = {
+            "id": payment.gateway_reference,
+            "currency": payment.currency,
+            "amount": float(payment.amount),
+            "description": f"Pawdigree booking #{booking.pk}"[:100],
+            "redirect_mode": "TOP_WINDOW",
+            "callback_url": settings.PESAPAL_BOOKING_CALLBACK_URL.format(
+                booking_id=booking.pk
+            ),
+            "notification_id": settings.PESAPAL_IPN_ID,
+            "billing_address": {
+                "email_address": customer.email,
+                "phone_number": customer.phone or "",
+                "first_name": customer.first_name,
+                "last_name": customer.last_name,
+            },
+        }
+        if settings.PESAPAL_CANCEL_URL:
+            payload["cancellation_url"] = settings.PESAPAL_CANCEL_URL
+
+        data = self._request(
+            "post",
+            "/Transactions/SubmitOrderRequest",
+            token=self._token(),
+            json=payload,
+        )
+
+        tracking_id = data.get("order_tracking_id")
+        redirect_url = data.get("redirect_url")
+        if not tracking_id or not redirect_url:
+            raise GatewayError("Pesapal did not return a payment link.")
+
+        return GatewayPayment(transaction_id=tracking_id, payment_url=redirect_url)
+
     def read_webhook(self, request):
         try:
             body = json.loads(request.body or b"{}")

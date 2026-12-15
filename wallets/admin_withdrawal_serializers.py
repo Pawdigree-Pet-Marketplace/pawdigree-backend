@@ -56,3 +56,12 @@ class WithdrawalRejectSerializer(serializers.Serializer):
 
 class WithdrawalMarkPaidSerializer(serializers.Serializer):
     transfer_reference = serializers.CharField(max_length=100)
+
+
+class AdminWithdrawalSummarySerializer(serializers.Serializer):
+    """Money totals per status for the admin wallet dashboard."""
+
+    currency = serializers.CharField()
+    requested = serializers.DecimalField(max_digits=14, decimal_places=2)
+    approved = serializers.DecimalField(max_digits=14, decimal_places=2)
+    paid = serializers.DecimalField(max_digits=14, decimal_places=2)

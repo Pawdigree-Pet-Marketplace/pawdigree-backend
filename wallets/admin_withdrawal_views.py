@@ -1,3 +1,8 @@
+from decimal import Decimal
+
+from django.conf import settings
+from django.db.models import DecimalField, Q, Sum, Value
+from django.db.models.functions import Coalesce
 from drf_spectacular.utils import extend_schema, extend_schema_view
 from rest_framework import generics
 from rest_framework.response import Response
@@ -9,6 +14,7 @@ from common.permissions import IsAdmin
 from .admin_withdrawal_serializers import (
     AdminWithdrawalDetailSerializer,
     AdminWithdrawalSerializer,
+    AdminWithdrawalSummarySerializer,
     WithdrawalMarkPaidSerializer,
     WithdrawalRejectSerializer,
 )
@@ -122,3 +128,29 @@ class AdminWithdrawalMarkPaidView(APIView):
             pk, request.user, form.validated_data["transfer_reference"]
         )
         return Response(AdminWithdrawalSerializer(withdrawal).data)
+
+
+def _total(status):
+    return Coalesce(
+        Sum("amount", filter=Q(status=status)),
+        Value(Decimal(0)),
+        output_field=DecimalField(max_digits=14, decimal_places=2),
+    )
+
+
+@extend_schema(
+    tags=["wallet"],
+    summary="Withdrawal totals by status (administrators)",
+    responses=AdminWithdrawalSummarySerializer,
+)
+class AdminWithdrawalSummaryView(APIView):
+    permission_classes = (IsAdmin,)
+
+    def get(self, request):
+        totals = Withdrawal.objects.aggregate(
+            requested=_total(Withdrawal.Status.REQUESTED),
+            approved=_total(Withdrawal.Status.APPROVED),
+            paid=_total(Withdrawal.Status.PAID),
+        )
+        totals["currency"] = settings.PAYMENT_CURRENCY
+        return Response(AdminWithdrawalSummarySerializer(totals).data)

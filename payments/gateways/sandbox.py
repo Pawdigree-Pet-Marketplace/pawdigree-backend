@@ -32,6 +32,16 @@ class SandboxGateway(PaymentGateway):
             ),
         )
 
+    def create_booking_payment(self, payment, booking):
+        return GatewayPayment(
+            transaction_id=f"SBX-{payment.gateway_reference}",
+            payment_url=(
+                f"{settings.SANDBOX_PAYMENT_PAGE}"
+                f"?reference={payment.gateway_reference}"
+                f"&booking_id={booking.pk}"
+            ),
+        )
+
     def read_webhook(self, request):
         received = request.headers.get("X-Signature", "")
         if not hmac.compare_digest(received, self.sign(request.body)):

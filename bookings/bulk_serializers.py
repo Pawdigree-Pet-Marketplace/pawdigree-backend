@@ -19,7 +19,23 @@ class BulkSlotSerializer(serializers.Serializer):
 class BulkBookingCreateSerializer(PetDetailsSerializer):
     service = serializers.PrimaryKeyRelatedField(queryset=public_services())
     notes = serializers.CharField(required=False, allow_blank=True)
+    payment_method = serializers.ChoiceField(
+        choices=Booking.PaymentMethod.choices,
+        required=False,
+        default=Booking.PaymentMethod.AT_VISIT,
+    )
     slots = BulkSlotSerializer(many=True)
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        if (
+            attrs["payment_method"] == Booking.PaymentMethod.ONLINE
+            and not attrs["service"].allow_online_payment
+        ):
+            raise serializers.ValidationError(
+                {"payment_method": "Online payment is not available for this service."}
+            )
+        return attrs
 
     def validate_notes(self, value):
         words = len(value.split())
