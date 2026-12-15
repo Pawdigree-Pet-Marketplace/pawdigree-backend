@@ -218,6 +218,7 @@ class BookingCreateView(generics.GenericAPIView):
         booking = create_booking(
             request.user, data["service"], data["start_at"],
             data.get("notes", ""), pet=pet_details(data),
+            payment_method=data["payment_method"],
         )
         return Response(BookingSerializer(booking).data, status=status.HTTP_201_CREATED)
 

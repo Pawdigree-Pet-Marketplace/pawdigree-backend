@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.db import models
 from django.db.models import F, Q
+from django.utils import timezone
 
 from common.models import TimeStampedModel
 from services.models import Service
@@ -27,6 +28,15 @@ class Booking(TimeStampedModel):
         FISH = "fish", "Fish"
         OTHER = "other", "Other"
 
+    class PaymentMethod(models.TextChoices):
+        ONLINE = "online", "Online"
+        AT_VISIT = "at_visit", "At visit"
+
+    class PaymentStatus(models.TextChoices):
+        UNPAID = "unpaid", "Unpaid"
+        PAID = "paid", "Paid"
+        REFUNDED = "refunded", "Refunded"
+
     booking_id = models.BigAutoField(primary_key=True)
     customer = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -45,6 +55,18 @@ class Booking(TimeStampedModel):
         choices=Status.choices,
         default=Status.PENDING,
     )
+    payment_method = models.CharField(
+        max_length=20,
+        choices=PaymentMethod.choices,
+        default=PaymentMethod.AT_VISIT,
+    )
+    payment_status = models.CharField(
+        max_length=20,
+        choices=PaymentStatus.choices,
+        default=PaymentStatus.UNPAID,
+    )
+    payment_due_at = models.DateTimeField(null=True, blank=True)
+    accepted_at = models.DateTimeField(null=True, blank=True)
     notes = models.TextField(blank=True)
     decision_reason = models.TextField(blank=True)
     group_id = models.UUIDField(null=True, blank=True, db_index=True, editable=False)
@@ -56,6 +78,16 @@ class Booking(TimeStampedModel):
     pet_breed = models.CharField(max_length=80, blank=True)
     pet_age_months = models.PositiveIntegerField(null=True, blank=True)
     symptoms = models.TextField(blank=True)
+
+    @property
+    def can_pay(self):
+        """Whether an online payment can currently be started for this booking."""
+        return (
+            self.status == self.Status.ACCEPTED
+            and self.payment_method == self.PaymentMethod.ONLINE
+            and self.payment_status == self.PaymentStatus.UNPAID
+            and (self.payment_due_at is None or self.payment_due_at > timezone.now())
+        )
 
     class Meta:
         ordering = ("start_at",)

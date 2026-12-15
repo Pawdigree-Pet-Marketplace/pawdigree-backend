@@ -233,6 +233,46 @@ class AdminBookingStatusTransitionTests(AdminBookingEndpointTestData, APITestCas
         self.assertEqual(response.data["status"], Booking.Status.ACCEPTED)
         booking.refresh_from_db()
         self.assertEqual(booking.status, Booking.Status.ACCEPTED)
+        self.assertIsNotNone(booking.accepted_at)
+
+    def test_admin_status_request_cannot_set_payment_fields(self):
+        booking = self.make_booking()
+
+        response = self.client.patch(
+            status_url(booking.booking_id),
+            {
+                "status": Booking.Status.ACCEPTED,
+                "payment_method": Booking.PaymentMethod.ONLINE,
+                "payment_status": Booking.PaymentStatus.PAID,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        booking.refresh_from_db()
+        self.assertEqual(booking.payment_method, Booking.PaymentMethod.AT_VISIT)
+        self.assertEqual(booking.payment_status, Booking.PaymentStatus.UNPAID)
+
+    def test_declined_or_cancelled_pending_booking_keeps_accepted_at_null(self):
+        declined = self.make_booking()
+        response = self.client.patch(
+            status_url(declined.booking_id),
+            {"status": Booking.Status.DECLINED, "reason": "Duplicate."},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        declined.refresh_from_db()
+        self.assertIsNone(declined.accepted_at)
+
+        cancelled = self.make_booking()
+        response = self.client.patch(
+            status_url(cancelled.booking_id),
+            {"status": Booking.Status.CANCELLED, "reason": "Support."},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        cancelled.refresh_from_db()
+        self.assertIsNone(cancelled.accepted_at)
 
     def test_pending_can_be_declined_with_reason(self):
         booking = self.make_booking()

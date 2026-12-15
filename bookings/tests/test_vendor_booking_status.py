@@ -65,6 +65,50 @@ class VendorBookingStatusTests(TestCase):
         self.assertIn("end_at", response.data)
         booking.refresh_from_db()
         self.assertEqual(booking.status, Booking.Status.ACCEPTED)
+        self.assertIsNotNone(booking.accepted_at)
+
+    def test_repeated_accept_does_not_overwrite_accepted_at(self):
+        booking = self.make_booking()
+        first_response = self.update_status(booking, Booking.Status.ACCEPTED)
+        self.assertEqual(first_response.status_code, status.HTTP_200_OK)
+        booking.refresh_from_db()
+        accepted_at = booking.accepted_at
+
+        response = self.update_status(booking, Booking.Status.ACCEPTED)
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        booking.refresh_from_db()
+        self.assertEqual(booking.accepted_at, accepted_at)
+
+    def test_declined_booking_keeps_accepted_at_null(self):
+        booking = self.make_booking()
+
+        response = self.update_status(
+            booking, Booking.Status.DECLINED, "Unavailable."
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        booking.refresh_from_db()
+        self.assertIsNone(booking.accepted_at)
+
+    def test_payment_fields_in_status_request_are_ignored(self):
+        booking = self.make_booking()
+        self.client.force_authenticate(user=self.vendor)
+
+        response = self.client.patch(
+            reverse("booking-vendor-status", args=[booking.booking_id]),
+            {
+                "status": Booking.Status.ACCEPTED,
+                "payment_method": Booking.PaymentMethod.ONLINE,
+                "payment_status": Booking.PaymentStatus.PAID,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        booking.refresh_from_db()
+        self.assertEqual(booking.payment_method, Booking.PaymentMethod.AT_VISIT)
+        self.assertEqual(booking.payment_status, Booking.PaymentStatus.UNPAID)
 
     def test_vendor_declines_pending_booking_with_trimmed_reason(self):
         booking = self.make_booking()
