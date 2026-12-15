@@ -1,6 +1,6 @@
 # API Reference
 
-This is an index of all 261 endpoints, grouped by area. For request and response fields, parameters and to try calls live, use Swagger at `/api/docs/`. The machine-readable schema is `docs/openapi.yml`.
+This is an index of all 262 endpoints, grouped by area. For request and response fields, parameters and to try calls live, use Swagger at `/api/docs/`. The machine-readable schema is `docs/openapi.yml`.
 
 ## How to authenticate
 
@@ -40,7 +40,7 @@ The **Auth** column means: *Public* needs no token, *Optional token* works with 
 - [support](#support) (5)
 - [vendor-dashboard](#vendor-dashboard) (1)
 - [vendor-transactions](#vendor-transactions) (3)
-- [wallet](#wallet) (16)
+- [wallet](#wallet) (17)
 
 ## admin
 
@@ -433,6 +433,7 @@ Marketplace categories
 | Method | Path | What it does | Auth | Who can call it |
 |---|---|---|---|---|
 | GET | `/api/admin/wallet/withdrawals/` | All withdrawal requests (administrators) | Bearer token | Admin, System Admin |
+| GET | `/api/admin/wallet/withdrawals/summary/` | Withdrawal totals by status (administrators) | Bearer token | Admin, System Admin |
 | GET | `/api/admin/wallet/withdrawals/{id}/` | One withdrawal with the full account number (administrators) | Bearer token | Admin, System Admin |
 | POST | `/api/admin/wallet/withdrawals/{id}/approve/` | Approve a withdrawal (administrators) | Bearer token | Admin, System Admin |
 | POST | `/api/admin/wallet/withdrawals/{id}/mark-paid/` | Mark an approved withdrawal as paid (administrators) | Bearer token | Admin, System Admin |

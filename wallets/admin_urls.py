@@ -6,6 +6,7 @@ from .admin_withdrawal_views import (
     AdminWithdrawalListView,
     AdminWithdrawalMarkPaidView,
     AdminWithdrawalRejectView,
+    AdminWithdrawalSummaryView,
 )
 
 urlpatterns = [
@@ -33,5 +34,10 @@ urlpatterns = [
         "withdrawals/<int:pk>/mark-paid/",
         AdminWithdrawalMarkPaidView.as_view(),
         name="admin-withdrawal-mark-paid",
+    ),
+    path(
+        "withdrawals/summary/",
+        AdminWithdrawalSummaryView.as_view(),
+        name="admin-withdrawal-summary",
     ),
 ]

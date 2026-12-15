@@ -773,6 +773,21 @@ paths:
               schema:
                 $ref: '#/components/schemas/AdminWithdrawal'
           description: ''
+  /api/admin/wallet/withdrawals/summary/:
+    get:
+      operationId: admin_wallet_withdrawals_summary_retrieve
+      summary: Withdrawal totals by status (administrators)
+      tags:
+      - wallet
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminWithdrawalSummary'
+          description: ''
   /api/adoptions/applications/:
     post:
       operationId: adoptions_applications_create
@@ -9380,6 +9395,29 @@ components:
       - updated_at
       - vendor
       - vendor_email
+    AdminWithdrawalSummary:
+      type: object
+      description: Money totals per status for the admin wallet dashboard.
+      properties:
+        currency:
+          type: string
+        requested:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+        approved:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+        paid:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+      required:
+      - approved
+      - currency
+      - paid
+      - requested
     Administrator:
       type: object
       description: Safe view of an administrator. Only the name and phone are editable.
