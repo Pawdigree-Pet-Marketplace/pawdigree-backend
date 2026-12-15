@@ -9206,6 +9206,7 @@ components:
           allOf:
           - $ref: '#/components/schemas/Status319Enum'
           readOnly: true
+          default: REQUESTED
         payout_kind:
           allOf:
           - $ref: '#/components/schemas/PayoutKindEnum'
@@ -9307,6 +9308,7 @@ components:
           allOf:
           - $ref: '#/components/schemas/Status319Enum'
           readOnly: true
+          default: REQUESTED
         payout_kind:
           allOf:
           - $ref: '#/components/schemas/PayoutKindEnum'
@@ -16328,6 +16330,7 @@ components:
           allOf:
           - $ref: '#/components/schemas/Status319Enum'
           readOnly: true
+          default: REQUESTED
         payout_kind:
           allOf:
           - $ref: '#/components/schemas/PayoutKindEnum'
