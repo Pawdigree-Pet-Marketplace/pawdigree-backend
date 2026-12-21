@@ -1,7 +1,9 @@
+from datetime import timedelta
 from unittest import mock
 
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
 
@@ -258,3 +260,52 @@ class AdminProductReviewTests(TestCase):
 
         ids = [item["id"] for item in response.data["results"]]
         self.assertIn(self.product.pk, ids)
+
+
+class AdminProductOrderTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.admin = make_user("order_admin", User.Role.ADMIN)
+        vendor = make_user("order_vendor", User.Role.VENDOR)
+        business = make_business(vendor)
+        category = make_category("Order Toys")
+        now = timezone.now()
+        cls.products = []
+        for index, name in enumerate(("Oldest", "Middle", "Newest")):
+            product = make_product(business, category, name=name)
+            Product.objects.filter(pk=product.pk).update(
+                created_at=now - timedelta(days=3 - index)
+            )
+            cls.products.append(product)
+
+    def test_admin_product_list_returns_newest_first(self):
+        client = APIClient()
+        client.force_authenticate(user=self.admin)
+
+        response = client.get(reverse("product-list"))
+
+        data = response.data
+        results = data["results"] if isinstance(data, dict) else data
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            [item["id"] for item in results],
+            [product.pk for product in reversed(self.products)],
+        )
+
+    def performance_ids(self, params=None):
+        client = APIClient()
+        client.force_authenticate(user=self.admin)
+        response = client.get(reverse("admin-product-performance"), params or {})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        data = response.data
+        rows = data["results"] if isinstance(data, dict) else data
+        return [str(row["id"]) for row in rows]
+
+    def test_performance_table_defaults_to_newest_first(self):
+        expected = [str(product.pk) for product in reversed(self.products)]
+        self.assertEqual(self.performance_ids(), expected)
+
+    def test_performance_table_still_sorts_by_name(self):
+        oldest, middle, newest = self.products
+        expected = [str(product.pk) for product in (middle, newest, oldest)]
+        self.assertEqual(self.performance_ids({"sort": "name"}), expected)

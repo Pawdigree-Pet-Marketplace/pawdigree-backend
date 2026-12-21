@@ -209,7 +209,7 @@ class PublicProductDetailSerializer(RatingSummaryMixin, PublicProductSerializer)
 class PerformanceQuerySerializer(serializers.Serializer):
     """Validates the query string of the admin performance endpoints."""
 
-    SORT_CHOICES = ("top_selling", "revenue", "lowest_stock", "name")
+    SORT_CHOICES = ("newest", "top_selling", "revenue", "lowest_stock", "name")
 
     date_from = serializers.DateField(required=False)
     date_to = serializers.DateField(required=False)
@@ -219,7 +219,7 @@ class PerformanceQuerySerializer(serializers.Serializer):
     business = serializers.IntegerField(required=False, min_value=1)
     low_stock = serializers.BooleanField(required=False)
     search = serializers.CharField(required=False, allow_blank=True)
-    sort = serializers.ChoiceField(choices=SORT_CHOICES, default="top_selling")
+    sort = serializers.ChoiceField(choices=SORT_CHOICES, default="newest")
 
     def validate(self, attrs):
         date_from, date_to = attrs.get("date_from"), attrs.get("date_to")

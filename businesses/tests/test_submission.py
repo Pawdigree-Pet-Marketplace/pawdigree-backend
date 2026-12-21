@@ -1,5 +1,8 @@
+from datetime import timedelta
+
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from accounts.models import User
@@ -183,3 +186,39 @@ class SubmissionTests(TestCase):
         self.vendor.refresh_from_db()
         self.assertEqual(self.business.verification_status, "pending")
         self.assertFalse(self.vendor.approved)
+
+
+class AdminBusinessOrderTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.admin = User.objects.create_user(
+            username="order_admin", email="order_admin@example.com",
+            password="Test12345!", role=User.Role.ADMIN,
+        )
+        vendor = User.objects.create_user(
+            username="order_vendor", email="order_vendor@example.com",
+            password="Test12345!", role=User.Role.VENDOR,
+        )
+        now = timezone.now()
+        self.businesses = []
+        for index, name in enumerate(("Oldest", "Middle", "Newest")):
+            business = make_business(
+                vendor, f"{name} Shop",
+                Business.VerificationStatus.PENDING,
+                f"{name.lower()}@example.com",
+            )
+            Business.objects.filter(pk=business.pk).update(
+                created_at=now - timedelta(days=3 - index)
+            )
+            self.businesses.append(business)
+
+    def test_admin_list_returns_newest_first(self):
+        self.client.force_authenticate(user=self.admin)
+
+        response = self.client.get(reverse("business-admin-list"), {"status": "all"})
+
+        self.assertEqual(response.status_code, 200)
+        ids = [item["id"] for item in response.json()["results"]]
+        self.assertEqual(
+            ids, [str(business.pk) for business in reversed(self.businesses)]
+        )
