@@ -291,3 +291,21 @@ class AdminProductOrderTests(TestCase):
             [item["id"] for item in results],
             [product.pk for product in reversed(self.products)],
         )
+
+    def performance_ids(self, params=None):
+        client = APIClient()
+        client.force_authenticate(user=self.admin)
+        response = client.get(reverse("admin-product-performance"), params or {})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        data = response.data
+        rows = data["results"] if isinstance(data, dict) else data
+        return [str(row["id"]) for row in rows]
+
+    def test_performance_table_defaults_to_newest_first(self):
+        expected = [str(product.pk) for product in reversed(self.products)]
+        self.assertEqual(self.performance_ids(), expected)
+
+    def test_performance_table_still_sorts_by_name(self):
+        oldest, middle, newest = self.products
+        expected = [str(product.pk) for product in (middle, newest, oldest)]
+        self.assertEqual(self.performance_ids({"sort": "name"}), expected)
