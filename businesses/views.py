@@ -502,7 +502,7 @@ class AdminBusinessListView(generics.ListAPIView):
     pagination_class = AdminBusinessPagination
 
     def get_queryset(self):
-        queryset = admin_business_queryset().order_by("created_at")
+        queryset = admin_business_queryset().order_by("-created_at", "-pk")
         value = self.request.query_params.get("status", "pending").strip().lower()
 
         if value == "all":

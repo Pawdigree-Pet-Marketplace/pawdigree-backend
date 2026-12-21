@@ -69,7 +69,7 @@ class ProductQuerysetMixin:
         user = self.request.user
         user_role = getattr(user, "role", None)
         if user_role in ADMIN_ROLES:
-            return queryset
+            return queryset.order_by("-created_at", "-pk")
         if user_role == User.Role.VENDOR:
             return queryset.filter(business__vendor=user)
 
@@ -537,6 +537,7 @@ def read_performance_params(request):
 
 
 PRODUCT_PERFORMANCE_SORTS = {
+    "newest": ("-created_at", "-pk"),
     "top_selling": ("-units_sold", "-revenue", "name"),
     "revenue": ("-revenue", "-units_sold", "name"),
     "lowest_stock": ("stock_quantity", "name"),
@@ -578,7 +579,8 @@ class AdminVendorPerformanceView(generics.ListAPIView):
     description=(
         "One row per product with units sold, revenue, current stock and a "
         "low-stock flag. Use business=<id> for one vendor's listings. "
-        "sort=top_selling gives the popular products; low_stock=true gives "
+        "Newest products come first by default; sort=top_selling gives the "
+        "popular products; low_stock=true gives "
         "only the active products at or below the threshold. Filters: "
         "business, search, low_stock, low_stock_threshold, date_from, date_to."
     ),
